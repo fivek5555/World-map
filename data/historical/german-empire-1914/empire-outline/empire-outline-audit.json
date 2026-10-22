@@ -1,0 +1,16 @@
+{
+  "feature_count": 1,
+  "bounds": [
+    5.875153025730036,
+    47.27050788803442,
+    22.89044648938277,
+    55.89372343711583
+  ],
+  "overlaps": [],
+  "internal_holes": 0,
+  "gap_status": "未知：未提供可信覆盖掩膜；内环可能为湖泊或飞地，不自动填补",
+  "geometry_policy": "make_valid",
+  "repaired_feature_ids": [
+    "hist:histogis-1914-empire-outline:10092"
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "feature_count": 37,
+  "bounds": [
+    5.875153025730016,
+    47.59822559090269,
+    22.89044648938288,
+    55.8937234371158
+  ],
+  "overlaps": [
+    {
+      "a": "hist:histogis-1914-districts:12433",
+      "b": "hist:histogis-1914-districts:12477",
+      "area_deg2": 1.1976043713947875e-08
+    },
+    {
+      "a": "hist:histogis-1914-districts:12467",
+      "b": "hist:histogis-1914-districts:12488",
+      "area_deg2": 7.280130376782036e-08
+    },
+    {
+      "a": "hist:histogis-1914-districts:12476",
+      "b": "hist:histogis-1914-districts:12482",
+      "area_deg2": 1.0281807837205989e-08
+    },
+    {
+      "a": "hist:histogis-1914-districts:12476",
+      "b": "hist:histogis-1914-districts:12477",
+      "area_deg2": 0.00031942974498638083
+    },
+    {
+      "a": "hist:histogis-1914-districts:12477",
+      "b": "hist:histogis-1914-districts:12490",
+      "area_deg2": 0.0004449998921914947
+    },
+    {
+      "a": "hist:histogis-1914-districts:12480",
+      "b": "hist:histogis-1914-districts:12495",
+      "area_deg2": 1.6239986539279164e-07
+    },
+    {
+      "a": "hist:histogis-1914-districts:12493",
+      "b": "hist:histogis-1914-districts:12495",
+      "area_deg2": 1.5146426382091294e-08
+    },
+    {
+      "a": "hist:histogis-1914-districts:12494",
+      "b": "hist:histogis-1914-districts:12495",
+      "area_deg2": 1.9966418862071909e-07
+    }
+  ],
+  "internal_holes": 85,
+  "gap_status": "未知：未提供可信覆盖掩膜；内环可能为湖泊或飞地，不自动填补",
+  "geometry_policy": "make_valid",
+  "repaired_feature_ids": [
+    "hist:histogis-1914-districts:12477",
+    "hist:histogis-1914-districts:12482",
+    "hist:histogis-1914-districts:12495"
+  ]
+}

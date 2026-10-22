@@ -1,0 +1,22 @@
+{
+  "dataset_id": "histogis-1914-empire-outline",
+  "name": "德意志帝国外轮廓（无各邦边界）",
+  "year": 1914,
+  "source": "https://github.com/acdh-oeaw/histogis-data/tree/60c7453a5ebbf276fe7af3f975f6db2b519c1f08",
+  "license": "HistoGIS release: CC BY 4.0; cite A. Dückelmann / P. P. Marckhgott-Sanabria et al.; source-level conditions in provenance.json",
+  "version": "60c7453a5ebbf276fe7af3f975f6db2b519c1f08; WorldForge geometry pipeline 1",
+  "sha256": "18a0ec8999e8a88ea12f8f2c1fdd9dfc2f76431b6a7bdb9de5cd2d568b884da2",
+  "file": "empire-outline.geojson",
+  "id_field": "id",
+  "name_field": "name",
+  "level": "empire-outline",
+  "crs": "OGC:CRS84",
+  "geometry_policy": "make_valid",
+  "display_name": "German Empire 1914 - Outline (reference only)",
+  "geographic_scope": "german-empire",
+  "admin_level": "outline",
+  "editable": false,
+  "parent_id": "german-empire-1914",
+  "status": "enabled",
+  "coverage_note": "外轮廓无各邦划分，不能作为邦国编辑图层；源日期区间需进一步核验。"
+}

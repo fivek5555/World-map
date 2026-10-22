@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.py[cod]
+work/
+# Generated files
+outputs/
+imports/
+
+# Environment and private configuration
+.env
+.env.*
+
+# Large geographical datasets
+data/**/*.geojson
+data/**/*.shp
+data/**/*.shx
+data/**/*.dbf
+data/**/*.gpkg

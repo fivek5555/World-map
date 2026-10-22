@@ -1,0 +1,28 @@
+{
+  "feature_count": 14,
+  "bounds": [
+    5.875153025730024,
+    47.59822559090269,
+    22.89044648938279,
+    55.89372343711585
+  ],
+  "overlaps": [
+    {
+      "a": "hist:histogis-1914-provinces:12596",
+      "b": "hist:histogis-1914-provinces:12600",
+      "area_deg2": 1.0281807797490308e-08
+    },
+    {
+      "a": "hist:histogis-1914-provinces:12598",
+      "b": "hist:histogis-1914-provinces:12599",
+      "area_deg2": 1.011082231863832e-08
+    }
+  ],
+  "internal_holes": 337,
+  "gap_status": "未知：未提供可信覆盖掩膜；内环可能为湖泊或飞地，不自动填补",
+  "geometry_policy": "make_valid",
+  "repaired_feature_ids": [
+    "hist:histogis-1914-provinces:12597",
+    "hist:histogis-1914-provinces:12600"
+  ]
+}

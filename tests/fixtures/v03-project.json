@@ -1,0 +1,38 @@
+{
+  "format": "WorldForgeProject",
+  "schema_version": 1,
+  "payload": {
+    "dataset": {
+      "source": "Natural Earth",
+      "version": "v5.1.2",
+      "sha256": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+      "layer": "ADM1"
+    },
+    "countries": [
+      {
+        "country_id": "510b62c0-100e-4f60-9f87-16aca3d0feb8",
+        "name": "青岚国",
+        "color": "#5b9bd5"
+      },
+      {
+        "country_id": "f3aeb978-7617-4493-b126-0dcb5be5662e",
+        "name": "海岳联邦",
+        "color": "#cf7b6e"
+      }
+    ],
+    "ownership": {
+      "ne:adm1:CHN-1178": "f3aeb978-7617-4493-b126-0dcb5be5662e",
+      "ne:adm1:CHN-1820": "f3aeb978-7617-4493-b126-0dcb5be5662e",
+      "ne:adm1:CHN-1819": "f3aeb978-7617-4493-b126-0dcb5be5662e",
+      "ne:adm1:CHN-1818": "f3aeb978-7617-4493-b126-0dcb5be5662e",
+      "ne:adm1:CHN-1814": "510b62c0-100e-4f60-9f87-16aca3d0feb8",
+      "ne:adm1:CHN-1811": "510b62c0-100e-4f60-9f87-16aca3d0feb8",
+      "ne:adm1:CHN-1816": "510b62c0-100e-4f60-9f87-16aca3d0feb8",
+      "ne:adm1:CHN-1155": "510b62c0-100e-4f60-9f87-16aca3d0feb8",
+      "ne:adm1:CHN-1805": "510b62c0-100e-4f60-9f87-16aca3d0feb8",
+      "ne:adm1:CHN-1179": "f3aeb978-7617-4493-b126-0dcb5be5662e"
+    },
+    "current_country_id": "510b62c0-100e-4f60-9f87-16aca3d0feb8"
+  },
+  "sha256": "21c39e47e8262b55d1ec6aba0149f5d3da4afb9a40cd5ce1fe1c56d33e674cd5"
+}

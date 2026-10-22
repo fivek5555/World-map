@@ -1,0 +1,441 @@
+{
+  "archive_url": "https://codeload.github.com/acdh-oeaw/histogis-data/zip/60c7453a5ebbf276fe7af3f975f6db2b519c1f08",
+  "commit": "60c7453a5ebbf276fe7af3f975f6db2b519c1f08",
+  "archive_sha256": "bb5e64b6c6c8cd66b00196ad39cf06c6c82792485bcfd19e84784eb8efb1468c",
+  "release_license": "cc-by-4.0\nCreative Commons Attribution 4.0\n",
+  "license_url": "https://github.com/acdh-oeaw/histogis-data/blob/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/LICENSE",
+  "authors": "Antonia Dückelmann / Peter Paul Marckhgott-Sanabria; district contributors Liam Downs-Tepper / Laura Elmer; published by HistoGIS, Austrian Academy of Sciences",
+  "upstream": [
+    "Census Mosaic",
+    "HGIS Germany attributes",
+    "Woldan maps",
+    "OpenStreetMap contributors"
+  ],
+  "distribution": "Local verification case in work/. No Harvard HGIS raw data bundled. Check upstream terms before redistributing.",
+  "scope": "PARTIAL: 14 Prussian provinces, 37 Prussian governmental districts, one empire outline. NO 1914 federated-state partition; NO claim of complete historical reconstruction.",
+  "caution": "Empire outline source dates 1871-1919; date validity is publisher metadata, not independent proof for all territorial changes. No extrapolation is performed.",
+  "geometry": "Source GeoJSON objects unchanged in assembled collections. Explicit in-memory make_valid repairs reported by feature ID; no modern geometry or gap filling.",
+  "files": [
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/aachen__1823-01-01_1919-12-31.geojson",
+      "sha256": "5daf551afe1b2f0247c2e52e4c8e248cccd9898fb5f405d2269b600d1dd28467",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/aachen__1823-01-01_1919-12-31.geojson",
+      "id": 12458,
+      "name": "Aachen",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/allenstein__1906-01-01_1919-12-31.geojson",
+      "sha256": "ea42e5a93da70efc99d93ab4a8abb36ca6781327f47552490c9747be65bbac5b",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/allenstein__1906-01-01_1919-12-31.geojson",
+      "id": 12497,
+      "name": "Allenstein",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/arnsberg__1818-01-01_1919-12-31.geojson",
+      "sha256": "c04d4f175ac0f27b3aab4cd1428c55d520a353217319b0b15b39e5afbeca5a64",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/arnsberg__1818-01-01_1919-12-31.geojson",
+      "id": 12433,
+      "name": "Arnsberg",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/aurich__1886-01-01_1919-12-31.geojson",
+      "sha256": "0e7b05aa6ea81f28c74d46028439a11d4ccd95b65d6cb4043973d78adcff48ce",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/aurich__1886-01-01_1919-12-31.geojson",
+      "id": 12491,
+      "name": "Aurich",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/berlin__1882-01-01_1919-12-31.geojson",
+      "sha256": "a2f1316c58d392e62bccbe20ed625e6ec487ce4faf25626da33675e729b727b0",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/berlin__1882-01-01_1919-12-31.geojson",
+      "id": 12489,
+      "name": "Berlin",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/berlin__1908-04-01_1919-12-31.geojson",
+      "sha256": "78d69cb427bd553471ca45ae325f59e6b84df779ef80db8619b3952052639358",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/berlin__1908-04-01_1919-12-31.geojson",
+      "id": 12606,
+      "name": "Berlin",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/brandenburg__1908-04-01_1919-12-31.geojson",
+      "sha256": "214e7c9c4d758ae177568ef544461d634f205e517436f8a4e1970d835419015d",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/brandenburg__1908-04-01_1919-12-31.geojson",
+      "id": 12607,
+      "name": "Brandenburg",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/breslau__1818-01-01_1919-12-31.geojson",
+      "sha256": "d61c7e89de6dbeff3730592d105af3d6a7faa61cfc86f944419a9366a3e25a37",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/breslau__1818-01-01_1919-12-31.geojson",
+      "id": 12446,
+      "name": "Breslau",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/danzig__1878-01-01_1919-12-31.geojson",
+      "sha256": "76b16bbef41835f79a383143a06c1ad433f77b554fad608c8d38d42132a9262c",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/danzig__1878-01-01_1919-12-31.geojson",
+      "id": 12485,
+      "name": "Danzig",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/deutsches-reich__1871-02-27_1919-12-31.geojson",
+      "sha256": "a9c136357e693f1fd92c726f9371623b37749f42afe4f5598c017707c6a64455",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/deutsches-reich__1871-02-27_1919-12-31.geojson",
+      "id": 10092,
+      "name": "Deutsches Reich",
+      "source": "German Empire Stateborders 1871 2"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/dusseldorf__1823-01-01_1919-12-31.geojson",
+      "sha256": "f39fd58c0e420c18615bc5a38312de09859935b2d1cf6c008d0484be8123847d",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/dusseldorf__1823-01-01_1919-12-31.geojson",
+      "id": 12462,
+      "name": "Düsseldorf",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/erfurt__1818-01-01_1919-12-31.geojson",
+      "sha256": "0727ebe2344bb2cad96de9eb1a4b73db9c4d41c575a1d4b457b41f60c84f8fb9",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/erfurt__1818-01-01_1919-12-31.geojson",
+      "id": 12443,
+      "name": "Erfurt",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/frankfurt-oder__1837-01-01_1919-12-31.geojson",
+      "sha256": "40cbde432ebf8df463be06ebc01a7c7f47c43599848f4f45bdb0e28a915735fe",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/frankfurt-oder__1837-01-01_1919-12-31.geojson",
+      "id": 12467,
+      "name": "Frankfurt / Oder",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/gumbinnen__1906-01-01_1919-12-31.geojson",
+      "sha256": "a3688ed9aca14ab8917634d53e78b579eb1aa77e3a7db247db1e8645e6dac33a",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/gumbinnen__1906-01-01_1919-12-31.geojson",
+      "id": 12498,
+      "name": "Gumbinnen",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hannover__1871-01-01_1918-12-31.geojson",
+      "sha256": "4d8a52011cd217a1dec62525697806a5252acf4912681888d3db4a1b54af95e6",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hannover__1871-01-01_1918-12-31.geojson",
+      "id": 12599,
+      "name": "Hannover",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hannover__1886-01-01_1919-12-31.geojson",
+      "sha256": "94b1a7589f7a1582c1817c2614e1f03a418c478c9c8334f0f828d62ab41b978e",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hannover__1886-01-01_1919-12-31.geojson",
+      "id": 12493,
+      "name": "Hannover",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hessen-nassau__1871-01-01_1918-12-31.geojson",
+      "sha256": "aa303d0a259acdb0e8bb2e2199a6d7e43a970eb7a8cabbb2d7371803136dac31",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hessen-nassau__1871-01-01_1918-12-31.geojson",
+      "id": 12600,
+      "name": "Hessen-Nassau",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hildesheim__1886-01-01_1919-12-31.geojson",
+      "sha256": "dcf972eee260a84ce2f5249f1f534d78ed105838d4d7caed33989b487562a779",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hildesheim__1886-01-01_1919-12-31.geojson",
+      "id": 12490,
+      "name": "Hildesheim",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hohenzollern-hechingen__1851-01-01_1919-12-31.geojson",
+      "sha256": "ac897c06aee15f1235e10d7ddc99349b7805f1bf47a5892bb8aa34c19d088b79",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hohenzollern-hechingen__1851-01-01_1919-12-31.geojson",
+      "id": 12469,
+      "name": "Hohenzollern-Hechingen",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hohenzollern-sigmaringen__1851-01-01_1919-12-31.geojson",
+      "sha256": "bbd53f26a5213ef2310459584ae0bef2e6af7e78781b9bb991d837d87015c3e3",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hohenzollern-sigmaringen__1851-01-01_1919-12-31.geojson",
+      "id": 12470,
+      "name": "Hohenzollern-Sigmaringen",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hohenzollern__1871-01-01_1918-12-31.geojson",
+      "sha256": "e4477f2a98f0033fa1ab5ed89819c76a725238ef79e0b931b4c33de7b0168ac3",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/hohenzollern__1871-01-01_1918-12-31.geojson",
+      "id": 12597,
+      "name": "Hohenzollern",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/holstein__1867-01-01_1919-12-31.geojson",
+      "sha256": "23b0fdee1f441705850ce5aee77ac991900ec62464dc12a099043cd105b27162",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/holstein__1867-01-01_1919-12-31.geojson",
+      "id": 12480,
+      "name": "Holstein",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/kassel__1867-01-01_1919-12-31.geojson",
+      "sha256": "04886960c86c19b0983a3564a8a8ec5ad8c38a2ea2b7db6551a9fba30ccc8cf5",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/kassel__1867-01-01_1919-12-31.geojson",
+      "id": 12477,
+      "name": "Kassel",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/koblenz__1867-01-01_1919-12-31.geojson",
+      "sha256": "c07914c7380da92a5a22946a53a0e6e34eaeedfba843de7289e93e27435f69c4",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/koblenz__1867-01-01_1919-12-31.geojson",
+      "id": 12482,
+      "name": "Koblenz",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/koln__1823-01-01_1919-12-31.geojson",
+      "sha256": "ac054bfa96b7cca6f978eeed56552fd3029f299993281cd857aa5f539864cc1c",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/koln__1823-01-01_1919-12-31.geojson",
+      "id": 12460,
+      "name": "Köln",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/konigsberg__1906-01-01_1919-12-31.geojson",
+      "sha256": "1728fde5cfca0ea47bf6a52eaadaf2a65dbfd524bbe08b01a946014e2763a5ea",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/konigsberg__1906-01-01_1919-12-31.geojson",
+      "id": 12496,
+      "name": "Königsberg",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/koslin__1818-01-01_1919-12-31.geojson",
+      "sha256": "1256c1c90c03527a9823c5f2e218b767916d780cb46ca15333edbebd708fb2d7",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/koslin__1818-01-01_1919-12-31.geojson",
+      "id": 12451,
+      "name": "Köslin",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/liegnitz__1826-01-01_1919-12-31.geojson",
+      "sha256": "c6e1f41512a5f63bb7becd730e309b4d388f5d36b4897fd48b884eccc71a5977",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/liegnitz__1826-01-01_1919-12-31.geojson",
+      "id": 12468,
+      "name": "Liegnitz",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/luneburg__1886-01-01_1919-12-31.geojson",
+      "sha256": "27ca324e77a1ae83ae5e1bcde954b1a966ef1c31e857fe25b60f073db750377b",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/luneburg__1886-01-01_1919-12-31.geojson",
+      "id": 12495,
+      "name": "Lüneburg",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/magdeburg__1818-01-01_1919-12-31.geojson",
+      "sha256": "ff975f7ab3b09472bf1a2708c61c916ff6e77acdfcd137c63c55e453118342f8",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/magdeburg__1818-01-01_1919-12-31.geojson",
+      "id": 12442,
+      "name": "Magdeburg",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/marienwerder__1878-01-01_1919-12-31.geojson",
+      "sha256": "3c601ef7e623a127853f94a0683ed73da28050b3a9cdb07bbf037b7b3337e4ea",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/marienwerder__1878-01-01_1919-12-31.geojson",
+      "id": 12486,
+      "name": "Marienwerder",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/merseburg__1818-01-01_1919-12-31.geojson",
+      "sha256": "73f4e646f17d3f74ccfa00cb01bdb93a9958c383586ffbc7ac12b34f9625e394",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/merseburg__1818-01-01_1919-12-31.geojson",
+      "id": 12444,
+      "name": "Merseburg",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/minden__1818-01-01_1919-12-31.geojson",
+      "sha256": "4e3a5469e6c3b57b13cb61c7da1602a6fb1c97f7ea83a561b0cd1524a03a99fc",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/minden__1818-01-01_1919-12-31.geojson",
+      "id": 12434,
+      "name": "Minden",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/munster__1818-01-01_1919-12-31.geojson",
+      "sha256": "3ccd1bb7e22ac7d1cea742dd0b069baafde97ca4f5449587b5e7a29fce451c8c",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/munster__1818-01-01_1919-12-31.geojson",
+      "id": 12435,
+      "name": "Münster",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/oppeln__1818-01-01_1919-12-31.geojson",
+      "sha256": "0df1a84bde4f0472997643e291232eb161aaf13540fae9b3299decbd131fd604",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/oppeln__1818-01-01_1919-12-31.geojson",
+      "id": 12445,
+      "name": "Oppeln",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/osnabruck__1886-01-01_1919-12-31.geojson",
+      "sha256": "9e9791e78aca0bb85b9cd114aa61079aa6d27b096c89077d39c2457158f19352",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/osnabruck__1886-01-01_1919-12-31.geojson",
+      "id": 12492,
+      "name": "Osnabrück",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/ostpreuen__1878-04-01_1919-12-31.geojson",
+      "sha256": "e6358c77bd8681645b9d37fe84b9c14695a1de14828d7b03a0ac3c7acf96174b",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/ostpreuen__1878-04-01_1919-12-31.geojson",
+      "id": 12601,
+      "name": "Ostpreußen",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/pommern__1871-01-01_1919-12-31.geojson",
+      "sha256": "bb60dcdbbf91a90a52a22ed055b1d1e8d6987c46640072d6d18b427607803b37",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/pommern__1871-01-01_1919-12-31.geojson",
+      "id": 12594,
+      "name": "Pommern",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/posen__1871-01-01_1919-12-31.geojson",
+      "sha256": "fb5de4d5c0661d8cfa20b54a2407b2a8cd73402a388ef5da3fdebb9ba8223509",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/posen__1871-01-01_1919-12-31.geojson",
+      "id": 12595,
+      "name": "Posen",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/potsdam__1882-01-01_1919-12-31.geojson",
+      "sha256": "230c70bb74995b124804a1e190d1de2c8a9e280d58a1abf94c2c2acf5458ba96",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/potsdam__1882-01-01_1919-12-31.geojson",
+      "id": 12488,
+      "name": "Potsdam",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/rheinprovinz__1871-01-01_1918-12-31.geojson",
+      "sha256": "115f1208cd97e720410af4872dc1e368c62acb0e289e161ed927e56edf93c5f0",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/rheinprovinz__1871-01-01_1918-12-31.geojson",
+      "id": 12596,
+      "name": "Rheinprovinz",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/sachsen__1871-01-01_1919-12-31.geojson",
+      "sha256": "ee4c606c2d585f4214f6e7ae688ca830083033cb9e542104455bb0b36735638a",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/sachsen__1871-01-01_1919-12-31.geojson",
+      "id": 12593,
+      "name": "Sachsen",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/schlesien__1871-01-01_1918-12-31.geojson",
+      "sha256": "3f4e828332d203afea52ea6066425a5e4e12f458c03ed7e21d14fba9c114b400",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/schlesien__1871-01-01_1918-12-31.geojson",
+      "id": 12605,
+      "name": "Schlesien",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/schleswig-holstein__1876-07-01_1918-12-31.geojson",
+      "sha256": "4b4b0de81370993986f97465c01099d3bf03d4fc329ccdbf746b469d6b2b5f3b",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/schleswig-holstein__1876-07-01_1918-12-31.geojson",
+      "id": 12598,
+      "name": "Schleswig-Holstein",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/schleswig__1867-01-01_1919-12-31.geojson",
+      "sha256": "322761031debac9a33d492aff2810cba5e3df132adb3f288126af3b883137563",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/schleswig__1867-01-01_1919-12-31.geojson",
+      "id": 12475,
+      "name": "Schleswig",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/stade__1886-01-01_1919-12-31.geojson",
+      "sha256": "183dfed50cba780a6e74dd98f5999fd3e50863566b64ce15dda0a0cea29c0189",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/stade__1886-01-01_1919-12-31.geojson",
+      "id": 12494,
+      "name": "Stade",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/stettin__1818-01-01_1919-12-31.geojson",
+      "sha256": "6c4f73ef287f36dd7d329f26b295797a39e2ff1950f167a752c7390700bae036",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/stettin__1818-01-01_1919-12-31.geojson",
+      "id": 12452,
+      "name": "Stettin",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/stralsund__1818-01-01_1919-12-31.geojson",
+      "sha256": "c8618a17385a2d6d988e94805c4e8dbfce92bd57d1b473002cf8ea379576e6b2",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/stralsund__1818-01-01_1919-12-31.geojson",
+      "id": 12453,
+      "name": "Stralsund",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/trier__1835-01-01_1919-12-31.geojson",
+      "sha256": "19a98e7c02ebfdad81a701ebac2a5feca5feeaab8a07986c4eba905715768fec",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/trier__1835-01-01_1919-12-31.geojson",
+      "id": 12465,
+      "name": "Trier",
+      "source": "Prussia Governmental Districts 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/westfalen__1871-01-01_1919-12-31.geojson",
+      "sha256": "3e79a363fdfdb23e33d11c1279d93448b22c70e530c0ca98b72a272a76c9efbd",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/westfalen__1871-01-01_1919-12-31.geojson",
+      "id": 12592,
+      "name": "Westfalen",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/westpreuen__1878-04-01_1919-12-31.geojson",
+      "sha256": "d4bb03e9d4eea4963a93161246c7145d57803cc10385e17dddfeec786eed0d2e",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/westpreuen__1878-04-01_1919-12-31.geojson",
+      "id": 12602,
+      "name": "Westpreußen",
+      "source": "Prussia Provinces 1914"
+    },
+    {
+      "file": "histogis-data-60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/wiesbaden__1867-01-01_1919-12-31.geojson",
+      "sha256": "ebdb10893f4069d85adc77d49e2c3d865d732884ed031413c54e92410a980262",
+      "source_url": "https://raw.githubusercontent.com/acdh-oeaw/histogis-data/60c7453a5ebbf276fe7af3f975f6db2b519c1f08/single_files/wiesbaden__1867-01-01_1919-12-31.geojson",
+      "id": 12476,
+      "name": "Wiesbaden",
+      "source": "Prussia Governmental Districts 1914"
+    }
+  ],
+  "manifests": [
+    "E:\\Codex\\2026-10-21\\worldforge-v0-1-python-3-12\\work\\historical-1914\\provinces.json",
+    "E:\\Codex\\2026-10-21\\worldforge-v0-1-python-3-12\\work\\historical-1914\\districts.json",
+    "E:\\Codex\\2026-10-21\\worldforge-v0-1-python-3-12\\work\\historical-1914\\empire-outline.json"
+  ]
+}

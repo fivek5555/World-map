@@ -1,0 +1,42 @@
+# Natural Earth 国界数据
+
+- 数据集：Natural Earth Admin 0 – Countries，1:110m，v5.1.2。
+- 官方介绍：https://www.naturalearthdata.com/downloads/110m-cultural-vectors/110m-admin-0-countries/
+- 上游仓库：https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2
+- 原始 GeoJSON：https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_110m_admin_0_countries.geojson
+- 许可：Public Domain（公共领域）。官方条款：https://www.naturalearthdata.com/about/terms-of-use/
+- 作者：Tom Patterson、Nathaniel Vaughn Kelso 及 Natural Earth contributors。
+- 获取日期：2026-10-21；保留上游文件内容，未修改几何或属性。
+- SHA256：`6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f`
+
+Made with Natural Earth. 本数据集是低分辨率概化地图，国家/地区划分和争议边界遵循上游数据，不表示本项目的政治立场。不用于测量或精确边界判定。
+
+缺少文件时，在项目根目录运行 `.\.venv\Scripts\python.exe scripts\download_data.py`。
+如网络受限，可从上述固定版本原始链接下载，保留文件名放入本目录，并核对 SHA256。
+
+# v0.2 新增 ADM1 数据
+
+- 文件：`ne_10m_admin_1_states_provinces.geojson`
+- 数据集：Natural Earth 1:10m Admin 1 – States, Provinces。
+- 固定仓库版本：v5.1.2（官方主题下载页另标其主题版本为 5.1.1，不混用两个版本编号）。
+- 官方介绍：https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/
+- 原始文件：https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_1_states_provinces.geojson
+- 许可：Natural Earth Public Domain（公共领域），条款：https://www.naturalearthdata.com/about/terms-of-use/
+- 作者：Tom Patterson、Nathaniel Vaughn Kelso 及 Natural Earth contributors。
+- 获取日期：2026-10-21，文件原样保存，未修改几何或属性。
+- 字节：40,726,851；要素：4,596；Polygon：8,535；坐标位置：1,295,319。
+- SHA256：`22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5`
+
+覆盖核查依据上游 adm0_a3：CHN 32（大陆31个省级单位加 Paracel Islands 要素）、USA 51（50州和哥伦比亚特区）、JPN 47。HKG 18、MAC 1、TWN 21 是上游单独分类。程序不补造缺失边界，不把上游分类定义为政治归属或中国省级行政区总数。全球行政区更新年份、层级划分及争议区域处理均继承该版本，不保证最新法定划分完整。
+
+同版本 ADM1 以 adm1_code 建立稳定 ID，不以数组索引或名称作为 ID。下载脚本同时恢复 ADM0 / ADM1，默认 ADM1 加载校验 SHA256。实际几何未发现超过180度的相邻经度跳变，使用上游已切分的日期变更线表示；未做自动拓扑修复。
+
+
+## v0.6 历史地理来源
+
+详见 [历史数据说明](../docs/HISTORICAL_DATA.md)。Harvard HGIS Germany 原始文件未取得，不记录虚假 SHA256，也未打包受限原数据。实际核验案例使用奥地利科学院 HistoGIS 官方固定提交 `60c7453a5ebbf276fe7af3f975f6db2b519c1f08`（数据发布 LICENSE 为 CC BY 4.0），仅在本机 `work/historical-1914/` 供本地核验。逐源文件和组合文件 SHA256、作者、上游来源及修复记录保存在该目录的 provenance.json、各数据清单和 audit 报告中。没有用现代边界替代历史地块。完整 1914 年各邦分界仍缺失。
+
+
+## v0.6.1 历史层级纠偏
+
+正式历史入口为 `historical/registry.json`，地图原始字节不变，按普鲁士行省/行政区与帝国外轮廓分别组织。完整1914帝国邦国边界仍缺失，不将行省或轮廓冒充邦国级划分。新注册的名称、范围、层级、父节点和启用状态详见 [v0.6.1说明](../docs/HISTORICAL_LAYERS_v0.6.1.md)。原work核验副本及旧存档保留，没有根据文件名更改历史年份。

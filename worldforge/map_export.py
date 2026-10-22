@@ -1,0 +1,89 @@
+"""Map-only image rendering. Never grabs widgets or alters selection/project data."""
+import os
+from dataclasses import asdict
+import json
+from pathlib import Path
+import tempfile
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor,QImage,QPainter,QPen,QTransform
+
+from .political_view import border_pen,label_pen
+
+
+def render_map(view,source,width=2400):
+    if view._painting:
+        raise ValueError('请先完成当前笔划再导出')
+    if not isinstance(width,int) or not 64<=width<=8192 or source.width()<=0 or source.height()<=0:
+        raise ValueError('导出宽度须为64至8192像素，范围须有效')
+    scale=width/source.width()
+    height=max(1,round(source.height()*scale))
+    if width*height>33554432:
+        raise ValueError('图片尺寸过大，请降低导出宽度')
+    image=QImage(width,height,QImage.Format.Format_ARGB32)
+    if image.isNull(): raise ValueError('无法分配导出图像内存')
+    image.fill(QColor('#c3dce7'))
+    project = view.political.project
+    if project is not None:
+        reference = project.dataset
+        image.setText('WorldForge dataset', json.dumps(asdict(reference), ensure_ascii=False, sort_keys=True))
+        if project.geography_metadata is not None:
+            image.setText('WorldForge historical scope', json.dumps(asdict(project.geography_metadata), ensure_ascii=False, sort_keys=True))
+        image.setText('Source', reference.source)
+        if getattr(reference, 'license', None):
+            image.setText('License', reference.license)
+    painter=QPainter(image)
+    try:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setTransform(QTransform(scale,0,0,scale,-source.left()*scale,-source.top()*scale))
+        political=view.display_mode=='political'
+        for layer_id in ('ADM0','ADM1'):
+            layer=view.layers.get(layer_id)
+            if not layer or not layer.visible: continue
+            pen=QPen(Qt.PenStyle.NoPen) if political else QPen(QColor('#52675e'),0.55 if layer_id=='ADM1' else 0.7)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            for fid,items in layer.items.items():
+                color='#c9d4b4' if political and layer_id=='ADM0' else layer.style.fill_color(layer.features[fid])
+                painter.setBrush(QColor(color))
+                for item in items: painter.drawPath(item.path())
+        overlay=view.political
+        if political and overlay.active():
+            overlay.sync()
+            painter.setPen(Qt.PenStyle.NoPen)
+            for cid,path in overlay.paths.items():
+                painter.setBrush(QColor(overlay.project.countries[cid].color))
+                painter.drawPath(path)
+            painter.setPen(border_pen())
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(overlay.border_item.path())
+            placements=overlay.layout_labels(source,scale,width,height)
+            painter.resetTransform()
+            for placement in placements:
+                painter.save()
+                painter.translate(placement.pixel_center)
+                painter.setPen(label_pen())
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawPath(placement.path)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor('#1c2c35'))
+                painter.drawPath(placement.path)
+                painter.restore()
+    finally:
+        painter.end()
+    return image
+
+
+def save_png(image,path,*,overwrite=False):
+    path=Path(path)
+    if path.suffix.lower()!='.png': raise ValueError('地图导出文件须使用.png扩展名')
+    if path.exists() and not overwrite: raise ValueError('目标PNG已存在，请确认覆盖或另存为')
+    descriptor,name=tempfile.mkstemp(prefix=f'.{path.name}.',suffix='.tmp',dir=path.parent)
+    temporary=Path(name)
+    os.close(descriptor)
+    try:
+        if not image.save(str(temporary),'PNG'): raise ValueError('PNG编码失败')
+        if overwrite: os.replace(temporary,path)
+        else: os.rename(temporary,path)
+    finally:
+        temporary.unlink(missing_ok=True)

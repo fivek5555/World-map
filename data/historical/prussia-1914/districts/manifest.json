@@ -1,0 +1,22 @@
+{
+  "dataset_id": "histogis-1914-districts",
+  "name": "普鲁士行政区 1914（仅普鲁士）",
+  "year": 1914,
+  "source": "https://github.com/acdh-oeaw/histogis-data/tree/60c7453a5ebbf276fe7af3f975f6db2b519c1f08",
+  "license": "HistoGIS release: CC BY 4.0; cite A. Dückelmann / P. P. Marckhgott-Sanabria et al.; source-level conditions in provenance.json",
+  "version": "60c7453a5ebbf276fe7af3f975f6db2b519c1f08; WorldForge geometry pipeline 1",
+  "sha256": "59bcf4385706b27a4b9d628372a442839d11a83913ee289aaca96dfffe6d32aa",
+  "file": "districts.geojson",
+  "id_field": "id",
+  "name_field": "name",
+  "level": "districts",
+  "crs": "OGC:CRS84",
+  "geometry_policy": "make_valid",
+  "display_name": "Prussia 1914 - Governmental Districts",
+  "geographic_scope": "prussia",
+  "admin_level": "districts",
+  "editable": true,
+  "parent_id": "prussia-1914",
+  "status": "enabled",
+  "coverage_note": "仅普鲁士内部地块；父级帝国邦国边界缺失，不具备帝国全图覆盖。"
+}

@@ -1,0 +1,265 @@
+"""Qt-independent fictional countries, exclusive territory ownership and history."""
+from collections import Counter
+from dataclasses import dataclass, field, replace
+import re
+from uuid import uuid4
+
+from .loader import ADM1_SHA256
+from .historical import HistoricalRef
+from .historical_registry import HistoricalMetadata
+
+
+@dataclass(frozen=True)
+class DatasetRef:
+    source: str = "Natural Earth"
+    version: str = "v5.1.2"
+    sha256: str = ADM1_SHA256
+    layer: str = "ADM1"
+
+
+@dataclass(frozen=True)
+class Country:
+    country_id: str
+    name: str
+    color: str
+
+
+def valid_name(value):
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 80:
+        raise ValueError("国家名称须为1至80个字符")
+    return value.strip()
+
+
+def valid_color(value):
+    if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+        raise ValueError("颜色必须是 #RRGGBB")
+    return value.lower()
+
+
+@dataclass
+class Project:
+    dataset: DatasetRef | HistoricalRef = field(default_factory=DatasetRef)
+    countries: dict[str, Country] = field(default_factory=dict)
+    ownership: dict[str, str] = field(default_factory=dict)
+    current_country_id: str | None = None
+    geography_metadata: HistoricalMetadata | None = None
+
+    def counts(self):
+        return Counter(self.ownership.values())
+
+
+@dataclass(frozen=True)
+class Change:
+    feature_ids: frozenset[str] = frozenset()
+    countries_changed: bool = False
+
+
+@dataclass(frozen=True)
+class Command:
+    kind: str
+    key: str
+    before: Country | str | None
+    after: Country | str | None
+
+
+@dataclass(frozen=True)
+class CommandGroup:
+    """One domain operation, reversible as a unit; no Qt or scenario state."""
+    commands: tuple[Command, ...]
+    label: str
+    restore_current: bool = False
+    current_before: str | None = None
+    current_after: str | None = None
+
+
+@dataclass
+class Stroke:
+    owner: str | None
+    before: dict[str, str | None] = field(default_factory=dict)
+    seen: set[str] = field(default_factory=set)
+
+
+class Editor:
+    def __init__(self, project: Project, feature_ids):
+        self.project = project
+        self.feature_ids = frozenset(feature_ids)
+        self._commands: list[Command | CommandGroup] = []
+        self._index = 0
+        self._clean_index: int | None = 0
+        self._stroke: Stroke | None = None
+
+    @property
+    def dirty(self):
+        return self._clean_index != self._index or bool(self._stroke and self._stroke.before)
+
+    @property
+    def can_undo(self):
+        return not self.stroke_active and self._index > 0
+
+    @property
+    def can_redo(self):
+        return not self.stroke_active and self._index < len(self._commands)
+
+    @property
+    def stroke_active(self):
+        return self._stroke is not None
+
+    @property
+    def history_position(self):
+        return self._index
+
+    def _ensure_idle(self):
+        if self.stroke_active:
+            raise ValueError("请先完成或取消当前笔划")
+
+    def mark_saved(self):
+        self._ensure_idle()
+        self._clean_index = self._index
+
+    def mark_unsaved(self):
+        self._clean_index = None
+
+    def set_current(self, country_id):
+        if country_id is not None and country_id not in self.project.countries:
+            raise ValueError("架空国家不存在")
+        self.project.current_country_id = country_id
+
+    def create_country(self, name, color):
+        self._ensure_idle()
+        country_id = str(uuid4())
+        country = Country(country_id, valid_name(name), valid_color(color))
+        event = self._execute(Command("country", country_id, None, country))
+        self.set_current(country_id)
+        return country_id, event
+
+    def update_country(self, country_id, *, name=None, color=None):
+        self._ensure_idle()
+        old = self.project.countries[country_id]
+        new = replace(old, name=valid_name(name) if name is not None else old.name,
+                      color=valid_color(color) if color is not None else old.color)
+        return self._execute(Command("country", country_id, old, new))
+
+    def assign(self, feature_id, country_id):
+        return self.assign_many((feature_id,), country_id)
+
+    def assign_many(self, feature_ids, country_id):
+        self._ensure_idle()
+        ids = frozenset(feature_ids)
+        if not ids.issubset(self.feature_ids):
+            raise ValueError("批量操作含有不属于当前数据集的行政区ID")
+        self._validate_owner(country_id)
+        commands = tuple(Command("owner", fid, self.project.ownership.get(fid), country_id)
+                         for fid in sorted(ids) if self.project.ownership.get(fid) != country_id)
+        return self._execute(CommandGroup(commands, "批量划归" if country_id else "批量清除"))
+
+    def _validate_owner(self, country_id):
+        if country_id is not None and country_id not in self.project.countries:
+            raise ValueError("架空国家不存在")
+
+    def delete_country(self, country_id):
+        self._ensure_idle()
+        if country_id not in self.project.countries:
+            raise ValueError("架空国家不存在")
+        commands = tuple(Command("owner", fid, country_id, None) for fid, owner in sorted(self.project.ownership.items())
+                         if owner == country_id) + (Command("country", country_id, self.project.countries[country_id], None),)
+        current = self.project.current_country_id
+        return self._execute(CommandGroup(commands, "删除国家", True, current, None if current == country_id else current))
+
+    def begin_stroke(self, country_id):
+        self._ensure_idle()
+        self._validate_owner(country_id)
+        self._stroke = Stroke(country_id)
+
+    def paint(self, feature_id):
+        if self._stroke is None:
+            raise ValueError("没有进行中的笔划")
+        if feature_id not in self.feature_ids:
+            raise ValueError("行政区ID不属于当前数据集")
+        stroke = self._stroke
+        if feature_id in stroke.seen:
+            return Change()
+        stroke.seen.add(feature_id)
+        old = self.project.ownership.get(feature_id)
+        if old == stroke.owner:
+            return Change()
+        stroke.before[feature_id] = old
+        return self._apply(Command("owner", feature_id, old, stroke.owner), True)
+
+    def commit_stroke(self):
+        if self._stroke is None:
+            return Change()
+        stroke, self._stroke = self._stroke, None
+        commands = tuple(Command("owner", fid, old, stroke.owner) for fid, old in sorted(stroke.before.items()))
+        return self._execute(CommandGroup(commands, "画笔笔划" if stroke.owner else "橡皮擦笔划"))
+
+    def cancel_stroke(self):
+        if self._stroke is None:
+            return Change()
+        stroke, self._stroke = self._stroke, None
+        for fid, old in stroke.before.items():
+            self._apply(Command("owner", fid, old, stroke.owner), False)
+        return Change(frozenset(stroke.before), bool(stroke.before))
+
+    def _apply(self, command, forward):
+        if isinstance(command, CommandGroup):
+            affected = set()
+            countries_changed = False
+            for child in command.commands if forward else reversed(command.commands):
+                event = self._apply(child, forward)
+                affected.update(event.feature_ids)
+                countries_changed |= event.countries_changed
+            if command.restore_current:
+                self.project.current_country_id = command.current_after if forward else command.current_before
+            return Change(frozenset(affected), countries_changed)
+        value = command.after if forward else command.before
+        if command.kind == "owner":
+            if value is None:
+                self.project.ownership.pop(command.key, None)
+            else:
+                self.project.ownership[command.key] = value
+            return Change(frozenset((command.key,)), True)
+        affected = frozenset(fid for fid, owner in self.project.ownership.items() if owner == command.key)
+        if value is None:
+            self.project.countries.pop(command.key, None)
+            if self.project.current_country_id == command.key:
+                self.project.current_country_id = None
+        else:
+            self.project.countries[command.key] = value
+        return Change(affected, True)
+
+    def _execute(self, command):
+        self._ensure_idle()
+        if (isinstance(command, CommandGroup) and not command.commands or
+                isinstance(command, Command) and command.before == command.after):
+            return Change()
+        if self._clean_index is not None and self._clean_index > self._index:
+            self._clean_index = None
+        del self._commands[self._index:]
+        self._commands.append(command)
+        self._index += 1
+        return self._apply(command, True)
+
+    def undo(self):
+        self._ensure_idle()
+        if not self.can_undo:
+            return Change()
+        self._index -= 1
+        return self._apply(self._commands[self._index], False)
+
+    def redo(self):
+        self._ensure_idle()
+        if not self.can_redo:
+            return Change()
+        command = self._commands[self._index]
+        self._index += 1
+        return self._apply(command, True)
+
+
+class TerritoryStyle:
+    """Ownership is independent of source geography; selection remains a UI overlay."""
+    def __init__(self, editor):
+        self.editor = editor
+
+    def fill_color(self, feature):
+        owner = self.editor.project.ownership.get(feature.feature_id)
+        return self.editor.project.countries[owner].color if owner else "#c9d4b4"
