@@ -1,0 +1,63 @@
+{
+  "format": "WorldForgeProject",
+  "schema_version": 3,
+  "payload": {
+    "dataset": {
+      "source": "https://github.com/acdh-oeaw/histogis-data/tree/60c7453a5ebbf276fe7af3f975f6db2b519c1f08",
+      "version": "60c7453a5ebbf276fe7af3f975f6db2b519c1f08; WorldForge geometry pipeline 1",
+      "sha256": "2f475b206c59638841b7cefe2b1d4133de814303c337add71361c0eb8ccf91f7",
+      "layer": "provinces",
+      "dataset_id": "histogis-1914-provinces",
+      "name": "普鲁士行省 1914（仅普鲁士）",
+      "year": 1914,
+      "license": "HistoGIS release: CC BY 4.0; cite A. Dückelmann / P. P. Marckhgott-Sanabria et al.; source-level conditions in provenance.json",
+      "bounds": [
+        5.875153025730024,
+        47.59822559090269,
+        22.89044648938279,
+        55.89372343711585
+      ],
+      "crs": "OGC:CRS84",
+      "geometry_policy": "make_valid",
+      "mapping_sha256": "90dbb8670e6ea6a0e22246763d9afdd77bd0d28d7cb3784588dc536645101713"
+    },
+    "countries": [
+      {
+        "country_id": "21770427-1d19-46bf-ad74-d89d988b090f",
+        "name": "普鲁士（子层示例）",
+        "color": "#718fb5"
+      }
+    ],
+    "ownership": {
+      "hist:histogis-1914-provinces:12592": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12593": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12594": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12595": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12596": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12597": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12598": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12599": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12600": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12601": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12602": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12605": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12606": "21770427-1d19-46bf-ad74-d89d988b090f",
+      "hist:histogis-1914-provinces:12607": "21770427-1d19-46bf-ad74-d89d988b090f"
+    },
+    "current_country_id": "21770427-1d19-46bf-ad74-d89d988b090f",
+    "geography_metadata": {
+      "dataset_id": "histogis-1914-provinces",
+      "display_name": "Prussia 1914 - Provinces",
+      "year": 1914,
+      "geographic_scope": "prussia",
+      "admin_level": "provinces",
+      "source": "https://github.com/acdh-oeaw/histogis-data/tree/60c7453a5ebbf276fe7af3f975f6db2b519c1f08",
+      "license": "HistoGIS release: CC BY 4.0; cite A. Dückelmann / P. P. Marckhgott-Sanabria et al.; source-level conditions in provenance.json",
+      "editable": true,
+      "parent_id": "prussia-1914",
+      "status": "enabled",
+      "coverage_note": "仅普鲁士内部地块；父级帝国邦国边界缺失，不具备帝国全图覆盖。"
+    }
+  },
+  "sha256": "0433dbcf47ae581e40ed7530b7f32c70129deed77edc8634d9f050a3d4479aaa"
+}
