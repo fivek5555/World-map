@@ -1,4 +1,6 @@
-# WorldForge v0.6.1
+# WorldForge v0.7
+
+新增历史地图图片参考层：导入本地 PNG/JPG，在图片与主地图上设置控制点，计算仿射配准后半透明叠加。支持逐点残差、重新配准、透明度、显示层级、图片重新定位，以及项目保存恢复；不自动识别或生成历史国界。操作与限制见 [v0.7 配准指南](docs/GEOREFERENCING_v0.7.md)。
 
 历史图层纠偏版：新增显式注册目录、范围/年份/层级元数据、父子层级及默认只读导入。**普鲁士行省仅是普鲁士内部子层；完整 German Empire 1914 - States 多边形仍缺失，不以行省或外轮廓顶替。**
 
@@ -13,7 +15,7 @@ cd E:\Codex\2026-10-21\worldforge-v0-1-python-3-12
 .\.venv\Scripts\python.exe main.py
 ```
 
-窗口标题为 WorldForge v0.6.1。若旧版窗口仍在使用，请先在旧窗口保存项目；本次开发没有关闭已有用户进程或覆盖已有存档。
+窗口标题为 WorldForge v0.7。若旧版窗口仍在使用，请先在旧窗口保存项目；不要用旧程序覆盖包含参考图片图层的新存档。
 
 本机虚拟环境是 Python 3.12.14 / PySide6 6.12.0 / Shapely 2.2.0 / pyproj 3.8.0 / pyshp 3.1.6。默认系统 Python 为3.10，不能直接用它运行本项目。新机器安装3.12+后：
 
@@ -80,7 +82,7 @@ py -3.12 -m venv .venv
 
 项目菜单：新建Ctrl+N、打开Ctrl+O、保存Ctrl+S、另存为Ctrl+Shift+S。未保存编辑显示星号，关闭、新建或打开前提供保存/放弃/取消。
 
-**继续使用 v0.3 的 WorldForgeProject / schema_version=1 格式**。旧v0.3存档无需转换即可打开；新存档保留dataset来源/版本/SHA256、国家UUID/名称/颜色、ownership以及当前国家。工具、多选状态和会话撤销栈不写入存档。不复制地图坐标，不修改原始GeoJSON。
+项目继续使用 WorldForgeProject JSON。旧 v0.3–v0.5 的 schema 1、v0.6 的 schema 2、v0.6.1 的 schema 3 均可读取；含图片参考层的项目使用 schema 4，记录图片路径、SHA256、尺寸、年份、控制点、仿射参数、透明度及显示状态。原有地理数据依赖、国家UUID、归属和保护措施继续保留。工具、多选状态和会话撤销栈不写入存档。不复制地图坐标或原图，不修改原始 GeoJSON。
 
 保留既有保护：
 
@@ -101,7 +103,7 @@ worldforge/
   models.py                    无Qt地理模型及数据源/样式协议
   loader.py / projection.py    GeoJSON校验、稳定ID、等距圆柱投影
   project.py                   无Qt国家、独占归属、命令组和笔划事务
-  storage.py                   无Qt JSON校验、备份和安全保存（格式未改）
+  storage.py                   无Qt JSON校验、安全保存及schema 1至4兼容
   map_view.py                  图层、命中、四工具、多选、高亮和导航
   country_panel.py             工具状态、选择计数、批量按钮、国家管理
   editing.py                   事务/命令与UI、文件菜单的适配
@@ -109,6 +111,9 @@ worldforge/
   political_view.py            国界叠加、标签及动态布局
   map_export.py               纯地图PNG绘制及写入
   visualization.py            显示切换与导出对话框
+  georeferencing.py           无Qt参考图层模型、控制点校验和仿射拟合
+  reference_view.py           被动图片叠加、原图校验及地图导出绘制
+  reference_ui.py             图片管理、控制点表格、图片/主地图定位
   app.py                       主窗口、后台加载与烟雾测试
 scripts/download_data.py        固定版本真实数据下载和SHA256校验
 数据：data/                    原始Natural Earth与来源许可记录
@@ -137,11 +142,11 @@ Natural Earth仓库固定v5.1.2，Public Domain；来源及SHA256见[data/SOURCE
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\.venv\Scripts\python.exe main.py --smoke-test --screenshot outputs\worldforge-v0.5-preview.png
+.\.venv\Scripts\python.exe main.py --smoke-test --screenshot outputs\v0.7-main-preview.png
 .\.venv\Scripts\python.exe -m pip check
 ```
 
-本轮73项回归全部通过，新增政治并集/内环/飞地/反经线、文字可读性、标签命中穿透、模式切换及导出保护测试；同时保留连续笔划、事件间补采、同区/多岛去重、选择与Ctrl增减、批量原子撤销、删除确认和恢复、取消/失焦回滚、所有工具的中键/空格平移，以及旧版存档兼容、保存保护和地图回归。
+v0.5 阶段曾通过73项政治地图与编辑回归。本版继续运行这些测试，并新增配准计算、图片图层、控制点操作、参考图与领土共同存档、缺失图片处理、工作区隔离和 PNG 叠加测试；操作及测试范围见 [v0.7 指南](docs/GEOREFERENCING_v0.7.md)。
 
 项目已建立 Git 仓库。`v0.6.1` 标签指向基准提交 `be3b881`，随后提交 `b343ffb` 加入 `examples/` 示例项目。此前的 `work/v0.5-baseline-*.zip` 和 `work/v0.5-before.json` 是历史检查点，仍应保留，但不能据此认为当前运行时数据已完整备份。
 

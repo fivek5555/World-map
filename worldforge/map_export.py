@@ -16,6 +16,13 @@ def render_map(view,source,width=2400):
         raise ValueError('请先完成当前笔划再导出')
     if not isinstance(width,int) or not 64<=width<=8192 or source.width()<=0 or source.height()<=0:
         raise ValueError('导出宽度须为64至8192像素，范围须有效')
+    references = getattr(view, 'references', None)
+    if references and references.layers:
+        references.sync(references.layers, reload=True)
+        unavailable = [layer.name for layer in references.layers if layer.visible and layer.transform
+                       and layer.layer_id not in references.items]
+        if unavailable:
+            raise ValueError('参考图片缺失或不可用，未导出；请重新定位图片或隐藏该层：' + '、'.join(unavailable))
     scale=width/source.width()
     height=max(1,round(source.height()*scale))
     if width*height>33554432:
@@ -37,7 +44,10 @@ def render_map(view,source,width=2400):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setTransform(QTransform(scale,0,0,scale,-source.left()*scale,-source.top()*scale))
         political=view.display_mode=='political'
+        references = getattr(view, 'references', None)
         for layer_id in ('ADM0','ADM1'):
+            if layer_id == 'ADM1' and references:
+                references.paint(painter, 'below')
             layer=view.layers.get(layer_id)
             if not layer or not layer.visible: continue
             pen=QPen(Qt.PenStyle.NoPen) if political else QPen(QColor('#52675e'),0.55 if layer_id=='ADM1' else 0.7)
@@ -57,6 +67,8 @@ def render_map(view,source,width=2400):
             painter.setPen(border_pen())
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(overlay.border_item.path())
+            if references:
+                references.paint(painter, 'above')
             placements=overlay.layout_labels(source,scale,width,height)
             painter.resetTransform()
             for placement in placements:
@@ -69,6 +81,8 @@ def render_map(view,source,width=2400):
                 painter.setBrush(QColor('#1c2c35'))
                 painter.drawPath(placement.path)
                 painter.restore()
+        elif references:
+            references.paint(painter, 'above')
     finally:
         painter.end()
     return image

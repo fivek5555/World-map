@@ -11,6 +11,7 @@ from .models import FeatureStyle, MapFeature, Polygon
 from .projection import project
 from .political_geometry import PoliticalGeometryError
 from .political_view import PoliticalOverlay
+from .reference_view import ReferenceOverlay
 
 WORLD_RECT = QRectF(-180, -90, 360, 180)
 
@@ -81,6 +82,7 @@ class MapView(QGraphicsView):
         self.feature_items: dict[str, list[QGraphicsPathItem]] = {}
         self.display_mode = "administrative"
         self.political = PoliticalOverlay(self)
+        self.references = ReferenceOverlay(self)
         self.set_features(features, style or BaseStyle())
 
     def set_features(self, features: tuple[MapFeature, ...], style: FeatureStyle):
@@ -283,6 +285,9 @@ class MapView(QGraphicsView):
 
     def export_png(self, path, width=2400, scope="viewport", *, overwrite=False):
         from .map_export import save_png
+        from pathlib import Path
+        if Path(path).resolve() in self.references.source_paths:
+            raise ValueError('不能覆盖原始参考图片，请选择其他导出路径')
         image = self.render_map_image(width, scope)
         save_png(image, path, overwrite=overwrite)
         return image.size()

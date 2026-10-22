@@ -1,5 +1,5 @@
 """Strict JSON project validation, checksums, backups and guarded atomic saves."""
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import hashlib
 import hmac
 import json
@@ -12,6 +12,7 @@ from uuid import UUID
 from .project import Country, DatasetRef, Project, valid_color, valid_name
 from .historical import HistoricalRef
 from .historical_registry import HistoricalMetadata, ALIASES
+from .georeferencing import ControlPoint, ReferenceLayer, validate_reference
 
 
 class ProjectError(ValueError):
@@ -37,7 +38,7 @@ def _pairs(pairs):
 
 def _validate_payload(payload, expected_dataset=None, feature_ids=None):
     fields = {"dataset", "countries", "ownership", "current_country_id"}
-    if not isinstance(payload, dict) or set(payload) not in (fields, fields | {'geography_metadata'}):
+    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers'}:
         raise ProjectError("项目字段不完整或无法识别")
     metadata = payload["dataset"]
     if not isinstance(metadata, dict):
@@ -114,7 +115,24 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None):
     current = payload["current_country_id"]
     if current is not None and (not isinstance(current,str) or current not in countries):
         raise ProjectError("当前编辑国家ID无效")
-    return Project(dataset,countries,dict(owners),current,geography)
+    references = []
+    raw_layers = payload.get('reference_layers', [])
+    if not isinstance(raw_layers, list) or len(raw_layers) > 100:
+        raise ProjectError('参考图层列表无效（最多100层）')
+    try:
+        for item in raw_layers:
+            if not isinstance(item, dict) or set(item) not in (set(ReferenceLayer.__dataclass_fields__), set(ReferenceLayer.__dataclass_fields__)-{'adjustment'}):
+                raise ValueError('参考图层字段无效')
+            raw = dict(item)
+            raw['adjustment'] = tuple(raw.get('adjustment', (0, 0, 0, 1)))
+            raw['control_points'] = tuple(ControlPoint(**p) for p in raw['control_points'])
+            raw['transform'] = tuple(raw['transform']) if raw['transform'] is not None else None
+            references.append(validate_reference(ReferenceLayer(**raw)))
+        if len({r.layer_id for r in references}) != len(references):
+            raise ValueError('参考图层 ID 重复')
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ProjectError(f'参考图层无效：{exc}') from exc
+    return Project(dataset,countries,dict(owners),current,geography,references)
 
 
 def encode_project(project):
@@ -122,8 +140,10 @@ def encode_project(project):
                "ownership":dict(project.ownership), "current_country_id":project.current_country_id}
     if project.geography_metadata is not None:
         payload['geography_metadata'] = asdict(project.geography_metadata)
+    if project.reference_layers:
+        payload['reference_layers'] = [asdict(layer) for layer in project.reference_layers]
     _validate_payload(payload)
-    envelope = {"format":"WorldForgeProject", "schema_version":3 if project.geography_metadata else (2 if isinstance(project.dataset, HistoricalRef) else 1), "payload":payload,
+    envelope = {"format":"WorldForgeProject", "schema_version":4 if project.reference_layers else (3 if project.geography_metadata else (2 if isinstance(project.dataset, HistoricalRef) else 1)), "payload":payload,
                 "sha256":hashlib.sha256(_canonical(payload)).hexdigest()}
     return (json.dumps(envelope,ensure_ascii=False,indent=2,allow_nan=False)+"\n").encode("utf-8")
 
@@ -134,12 +154,14 @@ def decode_project(data, expected_dataset=None, feature_ids=None):
                               parse_constant=lambda value: (_ for _ in ()).throw(ProjectError("非法JSON数值")))
         if not isinstance(envelope,dict) or set(envelope) != {"format","schema_version","payload","sha256"}:
             raise ProjectError("不是完整的WorldForge项目文件")
-        if envelope["format"] != "WorldForgeProject" or type(envelope["schema_version"]) is not int or envelope["schema_version"] not in {1, 2, 3}:
+        if envelope["format"] != "WorldForgeProject" or type(envelope["schema_version"]) is not int or envelope["schema_version"] not in {1, 2, 3, 4}:
             raise ProjectError("不支持的项目格式或版本")
-        if (envelope['schema_version'] in {2, 3}) != ('dataset_id' in envelope.get('payload', {}).get('dataset', {})):
+        if envelope['schema_version'] != 4 and (envelope['schema_version'] in {2, 3}) != ('dataset_id' in envelope.get('payload', {}).get('dataset', {})):
             raise ProjectError('存档版本与地理数据类型不一致')
-        if (envelope['schema_version'] == 3) != ('geography_metadata' in envelope.get('payload', {})):
+        if envelope['schema_version'] != 4 and (envelope['schema_version'] == 3) != ('geography_metadata' in envelope.get('payload', {})):
             raise ProjectError('存档版本与历史范围元数据不一致')
+        if (envelope['schema_version'] == 4) != ('reference_layers' in envelope.get('payload', {})):
+            raise ProjectError('存档版本与参考图层字段不一致')
         digest = envelope["sha256"]
         if not isinstance(digest,str) or not re.fullmatch(r"[0-9a-f]{64}",digest) or not hmac.compare_digest(digest,hashlib.sha256(_canonical(envelope["payload"])).hexdigest()):
             raise ProjectError("存档完整性校验失败，文件可能已损坏")
@@ -153,7 +175,10 @@ def decode_project(data, expected_dataset=None, feature_ids=None):
 def load_project(path, expected_dataset, feature_ids):
     try:
         data = Path(path).read_bytes()
-        return decode_project(data,expected_dataset,feature_ids),hashlib.sha256(data).hexdigest()
+        project = decode_project(data,expected_dataset,feature_ids)
+        project.reference_layers = [replace(layer, image_path=str((Path(path).resolve().parent / layer.image_path).resolve()))
+                                    for layer in project.reference_layers]
+        return project,hashlib.sha256(data).hexdigest()
     except OSError as exc:
         raise ProjectError(f"无法读取项目：{exc}") from exc
 
@@ -176,7 +201,17 @@ def save_project(path, project, *, expected_token=None, overwrite=False):
     path = Path(path)
     if path.suffix.lower() != ".json":
         raise ProjectError("项目存档必须使用.json扩展名；不会覆盖GeoJSON地图")
-    data = encode_project(project)
+    references = []
+    for layer in project.reference_layers:
+        image_path = Path(layer.image_path)
+        if not image_path.is_absolute():
+            image_path = image_path.resolve()
+        try:
+            stored_path = os.path.relpath(image_path, path.resolve().parent)
+        except ValueError:  # Different Windows drive: keep an absolute path.
+            stored_path = str(image_path)
+        references.append(replace(layer, image_path=stored_path))
+    data = encode_project(replace(project, reference_layers=references))
     decode_project(data,project.dataset)
     temporary = None
     backup_temp = None

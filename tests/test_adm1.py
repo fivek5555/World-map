@@ -46,7 +46,8 @@ class ADM1Tests(unittest.TestCase):
         self.view.select_feature(None)
         self.view.fit_world()
 
-    def wait_for(self, predicate, timeout=20):
+    def wait_for(self, predicate, timeout=60):
+        # Polling while painting two full scenes can exceed 20s on Windows offscreen.
         start = perf_counter()
         while not predicate() and perf_counter()-start < timeout:
             self.app.processEvents()
@@ -93,6 +94,9 @@ class ADM1Tests(unittest.TestCase):
 
     def test_click_highlight_escape_and_drag(self):
         view = self.view
+        # Earlier window tests may leave the shared view inactive on offscreen Qt.
+        view.activateWindow()
+        view.setFocus()
         view.scale(12,12)
         view.centerOn(116.4,-39.9)
         self.app.processEvents()

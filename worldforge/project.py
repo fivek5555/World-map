@@ -7,6 +7,7 @@ from uuid import uuid4
 from .loader import ADM1_SHA256
 from .historical import HistoricalRef
 from .historical_registry import HistoricalMetadata
+from .georeferencing import ReferenceLayer, validate_reference
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class Project:
     ownership: dict[str, str] = field(default_factory=dict)
     current_country_id: str | None = None
     geography_metadata: HistoricalMetadata | None = None
+    reference_layers: list[ReferenceLayer] = field(default_factory=list)
 
     def counts(self):
         return Counter(self.ownership.values())
@@ -58,8 +60,8 @@ class Change:
 class Command:
     kind: str
     key: str
-    before: Country | str | None
-    after: Country | str | None
+    before: Country | str | tuple[ReferenceLayer, ...] | None
+    after: Country | str | tuple[ReferenceLayer, ...] | None
 
 
 @dataclass(frozen=True)
@@ -131,6 +133,14 @@ class Editor:
         event = self._execute(Command("country", country_id, None, country))
         self.set_current(country_id)
         return country_id, event
+
+    def set_reference_layers(self, layers):
+        layers = tuple(validate_reference(layer) for layer in layers)
+        if len(layers) > 100:
+            raise ValueError('最多支持100个参考层')
+        if len({layer.layer_id for layer in layers}) != len(layers):
+            raise ValueError('参考图层 ID 重复')
+        return self._execute(Command('references', '', tuple(self.project.reference_layers), layers))
 
     def update_country(self, country_id, *, name=None, color=None):
         self._ensure_idle()
@@ -212,6 +222,9 @@ class Editor:
                 self.project.current_country_id = command.current_after if forward else command.current_before
             return Change(frozenset(affected), countries_changed)
         value = command.after if forward else command.before
+        if command.kind == 'references':
+            self.project.reference_layers = list(value)
+            return Change()
         if command.kind == "owner":
             if value is None:
                 self.project.ownership.pop(command.key, None)
