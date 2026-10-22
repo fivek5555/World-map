@@ -15,4 +15,6 @@ data/**/*.geojson
 data/**/*.shp
 data/**/*.shx
 data/**/*.dbf
+data/**/*.prj
+data/**/*.cpg
 data/**/*.gpkg
