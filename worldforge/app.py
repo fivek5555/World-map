@@ -16,6 +16,7 @@ from .editing import EditingMixin
 from .project import DatasetRef, Editor, Project, TerritoryStyle
 from .registered_geography_ui import RegisteredGeographyMixin
 from .reference_ui import ReferenceMixin
+from .region_ui import RegionMixin
 
 
 class LoadWorker(QThread):
@@ -44,11 +45,11 @@ class LoadWorker(QThread):
             self.failed.emit(str(exc))
 
 
-class MainWindow(ReferenceMixin, RegisteredGeographyMixin, EditingMixin, QMainWindow):
+class MainWindow(RegionMixin, ReferenceMixin, RegisteredGeographyMixin, EditingMixin, QMainWindow):
     def __init__(self, source: FeatureSource, adm1_source: FeatureSource | None = None, *, historical_registry=None):
         super().__init__()
         features = source.load()
-        self.setWindowTitle("WorldForge v0.7")
+        self.setWindowTitle("WorldForge v0.8.1")
         self.resize(1280, 760)
         self.map_view = MapView(features, parent=self)
         self.setCentralWidget(self.map_view)
@@ -86,6 +87,7 @@ class MainWindow(ReferenceMixin, RegisteredGeographyMixin, EditingMixin, QMainWi
         self._setup_editor()
         self._setup_geography(historical_registry)
         self._setup_references()
+        self._setup_regions()
         self._selection_changed(None)
         if adm1_source is not None:
             self._adm1_message = "ADM1 正在后台读取…"
@@ -159,7 +161,7 @@ class MainWindow(ReferenceMixin, RegisteredGeographyMixin, EditingMixin, QMainWi
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="WorldForge v0.7")
+    parser = argparse.ArgumentParser(description="WorldForge v0.8.1")
     parser.add_argument("--data", type=Path, default=DATA_PATH, help="ADM0 GeoJSON")
     parser.add_argument("--adm1-data", type=Path, default=ADM1_PATH)
     parser.add_argument("--smoke-test", action="store_true")
@@ -232,7 +234,7 @@ def main(argv=None) -> int:
                 args.screenshot.parent.mkdir(parents=True, exist_ok=True)
                 if not window.grab().save(str(args.screenshot)):
                     result = 1
-            print(f"WorldForge v0.7 smoke test: ADM1={window.adm1_count}; active={window.active_geography}; elapsed={perf_counter()-started:.2f}s; exit={result}")
+            print(f"WorldForge v0.8.1 smoke test: ADM1={window.adm1_count}; active={window.active_geography}; elapsed={perf_counter()-started:.2f}s; exit={result}")
             window.close()
             if window.worker and window.worker.isRunning():
                 window.worker.finished.connect(lambda: app.exit(result))

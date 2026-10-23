@@ -55,11 +55,13 @@ def render_map(view,source,width=2400):
             painter.setPen(pen)
             for fid,items in layer.items.items():
                 color='#c9d4b4' if political and layer_id=='ADM0' else layer.style.fill_color(layer.features[fid])
+                painter.setPen(QPen(Qt.PenStyle.NoPen) if view.region_mode and fid in view.region_overlay.members else pen)
                 painter.setBrush(QColor(color))
                 for item in items: painter.drawPath(item.path())
         overlay=view.political
         if political and overlay.active():
             overlay.sync()
+            view.sync_regions()
             painter.setPen(Qt.PenStyle.NoPen)
             for cid,path in overlay.paths.items():
                 painter.setBrush(QColor(overlay.project.countries[cid].color))
@@ -67,6 +69,8 @@ def render_map(view,source,width=2400):
             painter.setPen(border_pen())
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(overlay.border_item.path())
+            if view.region_mode:
+                view.region_overlay.paint(painter)
             if references:
                 references.paint(painter, 'above')
             placements=overlay.layout_labels(source,scale,width,height)
@@ -81,8 +85,11 @@ def render_map(view,source,width=2400):
                 painter.setBrush(QColor('#1c2c35'))
                 painter.drawPath(placement.path)
                 painter.restore()
-        elif references:
-            references.paint(painter, 'above')
+        else:
+            if view.region_mode:
+                view.region_overlay.paint(painter)
+            if references:
+                references.paint(painter, 'above')
     finally:
         painter.end()
     return image

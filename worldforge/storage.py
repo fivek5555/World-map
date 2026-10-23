@@ -9,6 +9,7 @@ import re
 import tempfile
 from uuid import UUID
 
+from .regions import Region, validate_regions
 from .project import Country, DatasetRef, Project, valid_color, valid_name
 from .historical import HistoricalRef
 from .historical_registry import HistoricalMetadata, ALIASES
@@ -38,7 +39,7 @@ def _pairs(pairs):
 
 def _validate_payload(payload, expected_dataset=None, feature_ids=None):
     fields = {"dataset", "countries", "ownership", "current_country_id"}
-    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers'}:
+    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers', 'regions'}:
         raise ProjectError("项目字段不完整或无法识别")
     metadata = payload["dataset"]
     if not isinstance(metadata, dict):
@@ -132,7 +133,19 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None):
             raise ValueError('参考图层 ID 重复')
     except (ValueError, TypeError, AttributeError) as exc:
         raise ProjectError(f'参考图层无效：{exc}') from exc
-    return Project(dataset,countries,dict(owners),current,geography,references)
+    raw_regions = payload.get('regions', [])
+    if not isinstance(raw_regions, list):
+        raise ProjectError('地区列表无效')
+    regions = []
+    try:
+        for raw in raw_regions:
+            if not isinstance(raw, dict) or set(raw) != set(Region.__dataclass_fields__) or not isinstance(raw['member_feature_ids'], list):
+                raise ValueError('地区记录字段无效')
+            regions.append(Region(**dict(raw, member_feature_ids=tuple(raw['member_feature_ids']))))
+        validate_regions(regions, dataset, feature_ids)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ProjectError(f'地区数据无效：{exc}') from exc
+    return Project(dataset,countries,dict(owners),current,geography,references,{r.region_id:r for r in regions})
 
 
 def encode_project(project):
@@ -142,8 +155,13 @@ def encode_project(project):
         payload['geography_metadata'] = asdict(project.geography_metadata)
     if project.reference_layers:
         payload['reference_layers'] = [asdict(layer) for layer in project.reference_layers]
+    if project.regions:
+        payload['regions'] = [asdict(r) for r in project.regions.values()]
+        # asdict retains tuples; JSON's on-disk representation uses arrays.
+        for raw in payload['regions']:
+            raw['member_feature_ids'] = list(raw['member_feature_ids'])
     _validate_payload(payload)
-    envelope = {"format":"WorldForgeProject", "schema_version":4 if project.reference_layers else (3 if project.geography_metadata else (2 if isinstance(project.dataset, HistoricalRef) else 1)), "payload":payload,
+    envelope = {"format":"WorldForgeProject", "schema_version":5 if project.regions else 4 if project.reference_layers else (3 if project.geography_metadata else (2 if isinstance(project.dataset, HistoricalRef) else 1)), "payload":payload,
                 "sha256":hashlib.sha256(_canonical(payload)).hexdigest()}
     return (json.dumps(envelope,ensure_ascii=False,indent=2,allow_nan=False)+"\n").encode("utf-8")
 
@@ -154,13 +172,15 @@ def decode_project(data, expected_dataset=None, feature_ids=None):
                               parse_constant=lambda value: (_ for _ in ()).throw(ProjectError("非法JSON数值")))
         if not isinstance(envelope,dict) or set(envelope) != {"format","schema_version","payload","sha256"}:
             raise ProjectError("不是完整的WorldForge项目文件")
-        if envelope["format"] != "WorldForgeProject" or type(envelope["schema_version"]) is not int or envelope["schema_version"] not in {1, 2, 3, 4}:
+        if envelope["format"] != "WorldForgeProject" or type(envelope["schema_version"]) is not int or envelope["schema_version"] not in {1, 2, 3, 4, 5}:
             raise ProjectError("不支持的项目格式或版本")
-        if envelope['schema_version'] != 4 and (envelope['schema_version'] in {2, 3}) != ('dataset_id' in envelope.get('payload', {}).get('dataset', {})):
+        if envelope['schema_version'] not in {4, 5} and (envelope['schema_version'] in {2, 3}) != ('dataset_id' in envelope.get('payload', {}).get('dataset', {})):
             raise ProjectError('存档版本与地理数据类型不一致')
-        if envelope['schema_version'] != 4 and (envelope['schema_version'] == 3) != ('geography_metadata' in envelope.get('payload', {})):
+        if envelope['schema_version'] not in {4, 5} and (envelope['schema_version'] == 3) != ('geography_metadata' in envelope.get('payload', {})):
             raise ProjectError('存档版本与历史范围元数据不一致')
-        if (envelope['schema_version'] == 4) != ('reference_layers' in envelope.get('payload', {})):
+        if (envelope['schema_version'] == 5) != ('regions' in envelope.get('payload', {})):
+            raise ProjectError('存档版本与地区字段不一致')
+        if envelope['schema_version'] != 5 and (envelope['schema_version'] == 4) != ('reference_layers' in envelope.get('payload', {})):
             raise ProjectError('存档版本与参考图层字段不一致')
         digest = envelope["sha256"]
         if not isinstance(digest,str) or not re.fullmatch(r"[0-9a-f]{64}",digest) or not hmac.compare_digest(digest,hashlib.sha256(_canonical(envelope["payload"])).hexdigest()):

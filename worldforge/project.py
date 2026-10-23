@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 import re
 from uuid import uuid4
 
+from .regions import Region, dataset_key, validate_regions
 from .loader import ADM1_SHA256
 from .historical import HistoricalRef
 from .historical_registry import HistoricalMetadata
@@ -46,6 +47,8 @@ class Project:
     geography_metadata: HistoricalMetadata | None = None
     reference_layers: list[ReferenceLayer] = field(default_factory=list)
 
+    regions: dict[str, Region] = field(default_factory=dict)
+
     def counts(self):
         return Counter(self.ownership.values())
 
@@ -60,8 +63,8 @@ class Change:
 class Command:
     kind: str
     key: str
-    before: Country | str | tuple[ReferenceLayer, ...] | None
-    after: Country | str | tuple[ReferenceLayer, ...] | None
+    before: Country | Region | str | tuple[ReferenceLayer, ...] | None
+    after: Country | Region | str | tuple[ReferenceLayer, ...] | None
 
 
 @dataclass(frozen=True)
@@ -133,6 +136,28 @@ class Editor:
         event = self._execute(Command("country", country_id, None, country))
         self.set_current(country_id)
         return country_id, event
+
+    def create_region(self, name, members, description=''):
+        self._ensure_idle()
+        region = Region(str(uuid4()), name.strip(), dataset_key(self.project.dataset), tuple(sorted(set(members))), description)
+        validate_regions([*self.project.regions.values(), region], self.project.dataset, self.feature_ids)
+        return region.region_id, self._execute(Command('region', region.region_id, None, region))
+
+    def update_region(self, region_id, *, name=None, members=None, description=None):
+        self._ensure_idle()
+        old = self.project.regions[region_id]
+        new = replace(old, name=old.name if name is None else name.strip(),
+                      member_feature_ids=old.member_feature_ids if members is None else tuple(sorted(set(members))),
+                      description=old.description if description is None else description)
+        validate_regions([r for key, r in self.project.regions.items() if key != region_id]+[new], self.project.dataset, self.feature_ids)
+        return self._execute(Command('region', region_id, old, new))
+
+    def delete_region(self, region_id):
+        return self._execute(Command('region', region_id, self.project.regions[region_id], None))
+
+    def assign_region(self, region_id, country_id):
+        validate_regions(self.project.regions.values(), self.project.dataset, self.feature_ids)
+        return self.assign_many(self.project.regions[region_id].member_feature_ids, country_id)
 
     def set_reference_layers(self, layers):
         layers = tuple(validate_reference(layer) for layer in layers)
@@ -222,6 +247,12 @@ class Editor:
                 self.project.current_country_id = command.current_after if forward else command.current_before
             return Change(frozenset(affected), countries_changed)
         value = command.after if forward else command.before
+        if command.kind == 'region':
+            if value is None:
+                self.project.regions.pop(command.key, None)
+            else:
+                self.project.regions[command.key] = value
+            return Change()
         if command.kind == 'references':
             self.project.reference_layers = list(value)
             return Change()

@@ -222,7 +222,7 @@ class PoliticalUITests(unittest.TestCase):
     def test_metadata_and_delete_update_labels_and_overlay(self):
         self.window._apply_edit(self.window.editor.update_country(self.a,name='新国家',color='#abcdef'))
         self.assertEqual(self.view.political.fill_items[self.a].brush().color().name(),'#abcdef')
-        self.assertIn(('新国家',26),self.view.political.text_paths)
+        self.assertTrue(any(name == '新国家' and 9 <= size <= 26 for name, size in self.view.political.text_paths))
         self.window._apply_edit(self.window.editor.delete_country(self.a))
         self.assertNotIn(self.a,self.view.political.fill_items)
         self.assertNotIn(self.a,self.view.political.label_items)

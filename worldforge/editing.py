@@ -72,19 +72,20 @@ class EditingMixin(VisualizationMixin):
             action.setEnabled(ready and not self.editor.stroke_active)
         self.export_action.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
         self.display_selector.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
-        title="WorldForge v0.7"
+        title="WorldForge v0.8.1"
         if hasattr(self.editor.project.dataset, 'name'):
             title += f" — {self.editor.project.dataset.name}"
         workspace = getattr(self, 'geographies', {}).get(getattr(self, 'active_geography', None))
         if workspace and workspace.dataset:
             meta = workspace.dataset.metadata
-            title = f'WorldForge v0.7 — {meta.display_name} · {meta.year} [{meta.geographic_scope}]'
+            title = f'WorldForge v0.8.1 — {meta.display_name} · {meta.year} [{meta.geographic_scope}]'
         if self.project_path:
             title+=f" — {self.project_path.name}"
         if self.editor.dirty:
             title+=" *"
         self.setWindowTitle(title)
         self.refresh_references()
+        self.refresh_regions()
 
     def _apply_edit(self,event):
         self.map_view.refresh_features("ADM1",event.feature_ids)
@@ -157,7 +158,10 @@ class EditingMixin(VisualizationMixin):
 
     def _paint_feature(self,feature):
         if self.editor.stroke_active:
-            self._apply_edit(self.editor.paint(feature.feature_id))
+            affected = set()
+            for fid in self.map_view.edit_members(feature.feature_id):
+                affected.update(self.editor.paint(fid).feature_ids)
+            self._apply_edit(Change(frozenset(affected), bool(affected)))
 
     def _end_stroke(self):
         if self.editor.stroke_active:
@@ -173,14 +177,14 @@ class EditingMixin(VisualizationMixin):
         if not self._is_editor_ready() or owner is None:
             self.statusBar().showMessage("请先选择当前编辑国家")
             return False
-        self._apply_edit(self.editor.assign_many(self.map_view.selected_ids,owner))
+        self._apply_edit(self.editor.assign_many(set().union(*(self.map_view.edit_members(fid) for fid in self.map_view.selected_ids)),owner))
         return True
 
     def clear_selected(self):
         self.map_view.finish_stroke()
         if not self._is_editor_ready():
             return False
-        self._apply_edit(self.editor.assign_many(self.map_view.selected_ids,None))
+        self._apply_edit(self.editor.assign_many(set().union(*(self.map_view.edit_members(fid) for fid in self.map_view.selected_ids)),None))
         return True
 
     def delete_current_country(self):

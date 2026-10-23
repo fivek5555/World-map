@@ -12,6 +12,7 @@ from .projection import project
 from .political_geometry import PoliticalGeometryError
 from .political_view import PoliticalOverlay
 from .reference_view import ReferenceOverlay
+from .region_view import RegionOverlay
 
 WORLD_RECT = QRectF(-180, -90, 360, 180)
 
@@ -81,9 +82,33 @@ class MapView(QGraphicsView):
         self.layers: dict[str, MapLayer] = {}
         self.feature_items: dict[str, list[QGraphicsPathItem]] = {}
         self.display_mode = "administrative"
+        self.region_mode = False
+        self.region_overlay = RegionOverlay(self)
         self.political = PoliticalOverlay(self)
         self.references = ReferenceOverlay(self)
         self.set_features(features, style or BaseStyle())
+
+    def edit_members(self, feature_id):
+        project = self.political.project
+        if self.region_mode and project:
+            for region in project.regions.values():
+                if feature_id in region.member_feature_ids:
+                    return set(region.member_feature_ids)
+        return {feature_id}
+
+    def set_region_mode(self, enabled):
+        self.finish_stroke()
+        self.region_mode = bool(enabled)
+        self.cancel_selection()
+        self.set_display_mode(self.display_mode)
+
+    def sync_regions(self):
+        try:
+            self.region_overlay.sync()
+        except (ValueError, KeyError, RuntimeError) as exc:
+            self.region_mode = False
+            self.region_overlay.sync()
+            self.display_error.emit('地区合并失败，已退出地区模式：'+str(exc))
 
     def set_features(self, features: tuple[MapFeature, ...], style: FeatureStyle):
         """Compatibility entry point: replace ADM0 only, retain other layers."""
@@ -175,6 +200,7 @@ class MapView(QGraphicsView):
             self.select_feature(None)
         self.sync_politics()
         self.political.set_visibility()
+        self.sync_regions()
 
     def feature_at(self, position: QPointF) -> MapFeature | None:
         layer = self.layers.get("ADM1")
@@ -187,15 +213,17 @@ class MapView(QGraphicsView):
         return layer.features[min(candidates)] if candidates else None
 
     def select_feature(self, feature_id: str | None):
-        self.set_selection({feature_id} if feature_id else set(), feature_id)
+        self.set_selection(self.edit_members(feature_id) if feature_id else set(), feature_id)
 
     def toggle_feature(self, feature_id: str):
-        ids = self.selected_ids ^ {feature_id}
+        ids = self.selected_ids ^ self.edit_members(feature_id)
         self.set_selection(ids, feature_id if feature_id in ids else None)
 
     def set_selection(self, feature_ids, primary=None):
         layer = self.layers.get("ADM1")
         ids = set(feature_ids)
+        if self.region_mode:
+            ids = set().union(*(self.edit_members(fid) for fid in ids)) if ids else set()
         if ids and (not layer or not layer.visible or not layer.ready or not ids.issubset(layer.items)):
             return
         primary = primary if primary in ids else (min(ids) if ids else None)
@@ -217,6 +245,7 @@ class MapView(QGraphicsView):
                 item.setBrush(QColor(color))
                 item.setPen(pen)
                 item.setZValue(20 if selected else 10)
+        self.sync_regions()
         self.selection_changed.emit(layer.features[primary] if primary else None)
 
     def refresh_layer_style(self, layer_id: str, style: FeatureStyle):
@@ -242,6 +271,7 @@ class MapView(QGraphicsView):
     def set_political_project(self, project):
         self.political.project = project
         self.sync_politics()
+        self.sync_regions()
 
     def sync_politics(self):
         layer = self.layers.get("ADM1")
@@ -273,6 +303,7 @@ class MapView(QGraphicsView):
                         item.setBrush(QColor("#c9d4b4" if mode == "political" else layer.style.fill_color(layer.features[fid])))
         self.sync_politics()
         self.political.set_visibility()
+        self.sync_regions()
         self.display_mode_changed.emit(self.display_mode)
         return self.display_mode == mode
 
