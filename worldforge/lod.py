@@ -77,6 +77,26 @@ class DetailController:
         self.fine_pen.setCosmetic(True)
         self.highlight_pen = QPen(QColor('#b45309'),1.5)
         self.highlight_pen.setCosmetic(True)
+        self._visibility_signature = None
+
+    def reset(self):
+        """Release references to the removed dataset before a new layer loads."""
+        for item in self.items.values(): self.view.scene().removeItem(item)
+        self.items.clear()
+        self.region_cache.clear()
+        self.country_cache.clear()
+        self.boundary_paths.clear()
+        self.coast_cache.clear()
+        self.grouped.clear()
+        self._hit_items.clear()
+        if hasattr(self, 'hit_index'): del self.hit_index
+        self._boundary = self._coast_key = self._fine_key = None
+        self._signature = self._selection = self._opacity_key = None
+        self._visibility_signature = None
+        self._pen_selection.clear()
+        for layer in self.view.layers.values():
+            for items in layer.items.values():
+                for item in items: item.setOpacity(1)
 
     @property
     def level(self): return self.policy.level
@@ -107,6 +127,7 @@ class DetailController:
 
     def sync(self):
         if not self.active():
+            self._visibility_signature = None
             if self._opacity_key is not None:
                 for layer in self.view.layers.values():
                     for items in layer.items.values():
@@ -132,7 +153,11 @@ class DetailController:
                 previous = self.region_cache.get(key)
                 cachekey = (id(layer.features),members)
                 if previous is None or previous[0] != cachekey:
-                    previous = (cachekey, geometry_path(union_all([engine.feature_geometry(fid) for fid in sorted(members)])))
+                    shared = view.region_overlay.cache.get(key)
+                    region_path = (shared[1] if view.region_overlay.features is layer.features
+                            and shared is not None and shared[0] == members else
+                            geometry_path(union_all([engine.feature_geometry(fid) for fid in sorted(members)])))
+                    previous = (cachekey, region_path)
                     self.region_cache[key] = previous
                 path.addPath(previous[1])
             for key in set(self.region_cache)-set(project.regions): self.region_cache.pop(key)
@@ -223,11 +248,28 @@ class DetailController:
                 candidates.add(item.data(0))
         return self.view.layers['ADM1'].features[min(candidates)] if candidates else None
 
+    def source_items_in_rect(self, source, scale):
+        """Reuse the exact hit index for export; preserve source drawing order."""
+        margin = 2 / scale  # include cosmetic stroke and antialiasing at the edge
+        rect = source.adjusted(-margin, -margin, margin, margin)
+        indices = sorted(self.hit_index.query(box(rect.left(), rect.top(), rect.right(), rect.bottom())))
+        groups = {}
+        for index in indices:
+            item = self._hit_items[int(index)]
+            groups.setdefault(item.data(0), []).append(item)
+        return groups.items()
+
     def visibility(self):
+        active = self.active()
+        layer = self.view.layers.get('ADM1')
+        signature = (active, self.level, self.rebuilds, len(self.items), id(layer),
+                     self.view.region_mode, frozenset(self.view.selected_ids), self.view.display_mode)
+        if signature == self._visibility_signature: return
+        self._visibility_signature = signature
         for key,item in self.items.items():
-            item.setVisible(self.active() and (key not in {'regions','fine','fine_land'} and (not key.startswith('border:') or key.startswith(f'border:{self.level}:')) or
-                key == 'regions' and self.level >= 1 or key in {'fine','fine_land'} and self.level == 2))
-        if self.active():
+            item.setVisible(active and (key not in {'regions','fine','fine_land'} and (not key.startswith('border:') or key.startswith(f'border:{self.level}:')) or
+                active and key == 'regions' and self.level >= 1 or active and key in {'fine','fine_land'} and self.level == 2))
+        if active:
             layer = self.view.layers['ADM1']
             opacity_key = (id(layer.features), self.level == 2, id(self.view.layers.get('ADM0')), self.view.display_mode)
             visible_ids = set(layer.items) if self.level == 2 else self.view.selected_ids - (self.grouped if self.view.region_mode else set())
@@ -251,11 +293,11 @@ class DetailController:
                 if key.startswith('country:'): item.setVisible(self.level != 2)
             self.view.political.border_item.setVisible(False)
             for item in self.view.political.fill_items.values(): item.setVisible(False)
-        self.view.viewport().update()
+        # Qt invalidates each changed item's bounds; do not force a full repaint.
 
-    def paint(self, painter, *, above=False, countries=False):
+    def paint(self, painter, *, above=False, countries=False, source=None):
         keys = ['regions'] + sorted(k for k in self.items if k.startswith('border:')) if above else sorted(k for k in self.items if k.startswith('country:')) if countries else ['coast']
         for key in keys:
             item = self.items.get(key)
-            if item is not None and item.isVisible():
+            if item is not None and item.isVisible() and (source is None or source.intersects(item.boundingRect())):
                 painter.setPen(item.pen()); painter.setBrush(item.brush()); painter.drawPath(item.path())

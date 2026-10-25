@@ -122,6 +122,8 @@ class MapView(QGraphicsView):
     def remove_layer(self, layer_id: str):
         if layer_id == "ADM1":
             self.cancel_stroke()
+            self.lod.reset()
+            self.region_overlay.reset()
             self.political.reset({})
         layer = self.layers.pop(layer_id, None)
         if layer is None:
@@ -316,6 +318,8 @@ class MapView(QGraphicsView):
                     item.setPen(pen)
                     if layer_id == "ADM0":
                         item.setBrush(QColor("#c9d4b4" if mode == "political" else layer.style.fill_color(layer.features[fid])))
+        self.lod._opacity_key = None
+        self.lod._visibility_signature = None
         self.sync_politics()
         self.political.set_visibility()
         self.sync_regions()

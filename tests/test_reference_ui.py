@@ -176,6 +176,22 @@ class ReferenceUITests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.window.relink_reference(layer.layer_id, different)
 
+    def test_verified_export_reuses_pixmap_but_detects_same_size_content_change(self):
+        layer = self.register()
+        overlay = self.window.map_view.references
+        item = overlay.items[layer.layer_id]
+        key = item.pixmap().cacheKey()
+        with patch('worldforge.reference_view.read_reference_image') as decode:
+            for _ in range(3):
+                render_map(self.window.map_view, QRectF(100, -50, 30, 20), 600)
+            decode.assert_not_called()
+        self.assertIs(overlay.items[layer.layer_id], item)
+        self.assertEqual(item.pixmap().cacheKey(), key)
+        self.path.write_bytes(self.original[:-1] + bytes([self.original[-1] ^ 1]))
+        with self.assertRaisesRegex(ValueError, '参考图片缺失'):
+            render_map(self.window.map_view, QRectF(100, -50, 30, 20), 600)
+        self.assertNotIn(layer.layer_id, overlay.items)
+
     def test_workspace_switch_preserves_references_and_closes_stale_dialog(self):
         layer = self.register()
         editor = self.window.editor

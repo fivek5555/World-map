@@ -14,6 +14,7 @@ from .political_geometry import PoliticalGeometry, polygon_parts
 from shapely.ops import polylabel
 from .country_labels import CountryLabelPolicy
 from .label_geometry import analyze_component
+from .cache import BoundedCache
 
 
 def geometry_path(geometry):
@@ -93,13 +94,13 @@ class PoliticalOverlay:
         self.fill_items={}
         self.label_items={}
         self.paths={}
-        self.text_paths={}
+        self.text_paths=BoundedCache(256)
         self.layout_cache=OrderedDict()
         self.component_metrics={}
         self.territory_routes={}
         self.route_analyses=0
-        self.glyph_paths={}
-        self.word_paths={}
+        self.glyph_paths=BoundedCache(512)
+        self.word_paths=BoundedCache(128)
         self.layout_computations=0
         self.border_item=self.view.scene().addPath(QPainterPath(),border_pen())
         self._passive(self.border_item,13)
@@ -127,6 +128,9 @@ class PoliticalOverlay:
         self.layout_cache.clear()
         self.component_metrics.clear()
         self.territory_routes.clear()
+        self.text_paths.clear()
+        self.glyph_paths.clear()
+        self.word_paths.clear()
         self.engine=PoliticalGeometry(features)
         self._label_signature=None
         self.project=None
@@ -140,6 +144,12 @@ class PoliticalOverlay:
     def sync(self):
         if self.project is None: return
         changed=self.engine.sync(self.project)
+        if changed:
+            self.layout_cache.clear()
+            for cid in changed:
+                self.component_metrics.pop(cid,None)
+            for key in [key for key in self.territory_routes if key[0] in changed]:
+                self.territory_routes.pop(key)
         for cid in set(self.fill_items)-set(self.engine.countries):
             self.view.scene().removeItem(self.fill_items.pop(cid))
             self.paths.pop(cid,None)
@@ -161,7 +171,8 @@ class PoliticalOverlay:
         self.set_visibility()
 
     def set_visibility(self):
-        active=self.active()
+        detail=getattr(self.view, 'lod', None)
+        active=self.active() and not (detail and detail.active())
         self.border_item.setVisible(active)
         for item in self.fill_items.values(): item.setVisible(active)
         self.update_labels()

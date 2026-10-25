@@ -47,7 +47,7 @@ def render_map(view,source,width=2400):
         lod_active = bool(detail and detail.active())
         if lod_active:
             detail.sync()
-            detail.paint(painter)
+            detail.paint(painter, source=source)
         political=view.political_appearance()
         references = getattr(view, 'references', None)
         for layer_id in ('ADM0','ADM1'):
@@ -59,20 +59,25 @@ def render_map(view,source,width=2400):
             pen=QPen(Qt.PenStyle.NoPen) if political and not lod_active else QPen(QColor('#52675e'),0.55 if layer_id=='ADM1' else 0.7)
             pen.setCosmetic(True)
             painter.setPen(pen)
-            for fid,items in layer.items.items():
+            entries = (detail.source_items_in_rect(source, scale) if lod_active and layer_id == 'ADM1'
+                       else layer.items.items())
+            for fid,items in entries:
+                items = [item for item in items if source.intersects(item.boundingRect())]
+                if not items: continue
                 color='#c9d4b4' if political and layer_id=='ADM0' else layer.style.fill_color(layer.features[fid])
                 painter.setPen(QPen(Qt.PenStyle.NoPen) if view.region_mode and not lod_active and fid in view.region_overlay.members else pen)
                 painter.setBrush(QColor(color))
                 for item in items: painter.drawPath(item.path())
         overlay=view.political
         if lod_active:
-            detail.paint(painter, countries=True)
-            detail.paint(painter, above=True)
+            detail.paint(painter, countries=True, source=source)
+            detail.paint(painter, above=True, source=source)
         if political and overlay.active():
             overlay.sync()
             view.sync_regions()
             painter.setPen(Qt.PenStyle.NoPen)
             for cid,path in ({} if lod_active else overlay.paths).items():
+                if not source.intersects(path.boundingRect()): continue
                 painter.setBrush(QColor(overlay.project.countries[cid].color))
                 painter.drawPath(path)
             painter.setPen(border_pen())

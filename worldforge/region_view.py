@@ -2,7 +2,6 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPen
 from shapely import union_all
-from .political_geometry import PoliticalGeometry
 from .lod import RegionItem
 from .political_view import geometry_path
 
@@ -15,6 +14,15 @@ class RegionOverlay:
         self.features = None
         self.members = {}
 
+    def reset(self):
+        for item in self.items.values():
+            self.view.scene().removeItem(item)
+        self.items.clear()
+        self.cache.clear()
+        self.members.clear()
+        self.features = None
+        self.engine = None
+
     def sync(self):
         view = self.view
         layer = view.layers.get('ADM1')
@@ -22,8 +30,8 @@ class RegionOverlay:
         active = view.region_mode and layer and layer.ready and layer.visible and project
         previous = set(self.members)
         if not active:
-            self._restore_pens(layer, previous)
-            if view.display_mode == 'political':
+            if not view.lod.active(): self._restore_pens(layer, previous)
+            if view.display_mode == 'political' and not view.lod.enabled and previous:
                 view.political.border_item.setPath(geometry_path(view.political.engine.boundary))
             for item in self.items.values(): item.setVisible(False)
             self.members = {}
@@ -31,7 +39,7 @@ class RegionOverlay:
         if self.features is not layer.features:
             self.cache.clear()
             self.features = layer.features
-            self.engine = PoliticalGeometry(layer.features)
+            self.engine = view.political.engine
         self.members = {fid: frozenset(r.member_feature_ids) for r in project.regions.values() for fid in r.member_feature_ids}
         for key in set(self.items)-set(project.regions):
             view.scene().removeItem(self.items.pop(key))
@@ -60,12 +68,13 @@ class RegionOverlay:
             item.setBrush(QColor('#f4bc58' if selected else color))
             item.setZValue(21 if selected else 12)
             item.setVisible(True)
-        self._restore_pens(layer, previous-set(self.members))
+        if not view.lod.active(): self._restore_pens(layer, previous-set(self.members))
         if view.display_mode == 'political' and not view.lod.enabled:
             geometry = union_all([self.cache[key][2] for key in project.regions])
             view.political.border_item.setPath(geometry_path(view.political.engine.boundary.difference(geometry)))
-        for fid in self.members:
-            for item in layer.items[fid]: item.setPen(QPen(Qt.PenStyle.NoPen))
+        if not view.lod.active():
+            for fid in self.members:
+                for item in layer.items[fid]: item.setPen(QPen(Qt.PenStyle.NoPen))
 
     def _restore_pens(self, layer, ids):
         if layer:

@@ -1,0 +1,355 @@
+{
+  "method": "Qt CPU dispatch, processEvents, viewport.render(QImage), PNG encode/write; not screen FPS",
+  "backend": "offscreen",
+  "python": "3.12.14",
+  "pyside": "6.12.0",
+  "events": 8,
+  "memory_before": {
+    "working_set_mb": 80.04,
+    "private_mb": 664.01
+  },
+  "cases": [],
+  "adm1_sha256": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+  "cold_load_ms": 5445.243,
+  "feature_count": 4596,
+  "source_items": 8823,
+  "viewport": [
+    800,
+    800
+  ],
+  "memory_loaded": {
+    "working_set_mb": 552.41,
+    "private_mb": 1133.78
+  },
+  "stress": [
+    {
+      "cycle": 0,
+      "memory": {
+        "working_set_mb": 591.38,
+        "private_mb": 1178.3
+      },
+      "scene_items": 9526,
+      "text_paths": 37,
+      "glyph_paths": 196,
+      "word_paths": 21,
+      "layouts": 2,
+      "region_cache": 0
+    },
+    {
+      "cycle": 1,
+      "memory": {
+        "working_set_mb": 610.51,
+        "private_mb": 1197.75
+      },
+      "scene_items": 9526,
+      "text_paths": 85,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 2,
+      "memory": {
+        "working_set_mb": 621.95,
+        "private_mb": 1206.73
+      },
+      "scene_items": 9526,
+      "text_paths": 133,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 3,
+      "memory": {
+        "working_set_mb": 623.12,
+        "private_mb": 1207.93
+      },
+      "scene_items": 9526,
+      "text_paths": 181,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 4,
+      "memory": {
+        "working_set_mb": 623.87,
+        "private_mb": 1208.75
+      },
+      "scene_items": 9526,
+      "text_paths": 229,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 5,
+      "memory": {
+        "working_set_mb": 623.66,
+        "private_mb": 1209.12
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 6,
+      "memory": {
+        "working_set_mb": 625.99,
+        "private_mb": 1210.84
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 7,
+      "memory": {
+        "working_set_mb": 624.41,
+        "private_mb": 1209.3
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 8,
+      "memory": {
+        "working_set_mb": 625.91,
+        "private_mb": 1210.96
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 9,
+      "memory": {
+        "working_set_mb": 626.2,
+        "private_mb": 1211.3
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 10,
+      "memory": {
+        "working_set_mb": 627.93,
+        "private_mb": 1212.87
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 11,
+      "memory": {
+        "working_set_mb": 629.36,
+        "private_mb": 1214.33
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 12,
+      "memory": {
+        "working_set_mb": 629.7,
+        "private_mb": 1214.57
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 13,
+      "memory": {
+        "working_set_mb": 630.52,
+        "private_mb": 1215.5
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 14,
+      "memory": {
+        "working_set_mb": 629.02,
+        "private_mb": 1213.9
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 15,
+      "memory": {
+        "working_set_mb": 629.12,
+        "private_mb": 1214.08
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 16,
+      "memory": {
+        "working_set_mb": 629.9,
+        "private_mb": 1214.94
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 17,
+      "memory": {
+        "working_set_mb": 629.95,
+        "private_mb": 1214.94
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 18,
+      "memory": {
+        "working_set_mb": 630.05,
+        "private_mb": 1214.94
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 19,
+      "memory": {
+        "working_set_mb": 630.92,
+        "private_mb": 1215.76
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 20,
+      "memory": {
+        "working_set_mb": 631.57,
+        "private_mb": 1216.43
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 21,
+      "memory": {
+        "working_set_mb": 631.63,
+        "private_mb": 1216.43
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 22,
+      "memory": {
+        "working_set_mb": 631.27,
+        "private_mb": 1216.09
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 23,
+      "memory": {
+        "working_set_mb": 631.25,
+        "private_mb": 1216.09
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    },
+    {
+      "cycle": 24,
+      "memory": {
+        "working_set_mb": 631.34,
+        "private_mb": 1216.09
+      },
+      "scene_items": 9526,
+      "text_paths": 256,
+      "glyph_paths": 512,
+      "word_paths": 128,
+      "layouts": 1,
+      "region_cache": 0
+    }
+  ],
+  "memory_final": {
+    "working_set_mb": 631.34,
+    "private_mb": 1216.09
+  }
+}

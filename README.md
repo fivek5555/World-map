@@ -1,4 +1,6 @@
-# WorldForge v0.8.3
+# WorldForge v0.8.4
+
+新增[性能与稳定性报告](docs/PERFORMANCE_v0.8.4.md)：复用空间索引加速视口 PNG 导出、限制标签缓存增长、释放旧数据集派生对象，保留原始地图精度与抗锯齿。
 
 新增[战略国名显示设置](docs/COUNTRY_LABELS_v0.8.3.md)：自动、始终显示、隐藏国名，独立于 LOD；大陆视角优先使用领土内部路径及舒展字距，PNG 遵循当前设置。
 
@@ -23,7 +25,7 @@ cd E:\Codex\2026-10-21\worldforge-v0-1-python-3-12
 .\.venv\Scripts\python.exe main.py
 ```
 
-窗口标题为 WorldForge v0.8.3。若旧版窗口仍在使用，请先在旧窗口保存项目；不要用旧程序覆盖包含参考图片图层的新存档。
+窗口标题为 WorldForge v0.8.4。若旧版窗口仍在使用，请先在旧窗口保存项目；不要用旧程序覆盖包含参考图片图层的新存档。
 
 本机虚拟环境是 Python 3.12.14 / PySide6 6.12.0 / Shapely 2.2.0 / pyproj 3.8.0 / pyshp 3.1.6。默认系统 Python 为3.10，不能直接用它运行本项目。新机器安装3.12+后：
 

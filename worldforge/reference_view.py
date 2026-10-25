@@ -7,6 +7,11 @@ from PySide6.QtGui import QImageReader, QPixmap, QTransform
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsPixmapItem
 
 
+def reference_digest(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
 def read_reference_image(path):
     path = Path(path)
     reader = QImageReader(str(path))
@@ -17,9 +22,7 @@ def read_reference_image(path):
     image = reader.read()
     if image.isNull():
         raise ValueError(f'无法读取图片：{reader.errorString()}')
-    with path.open('rb') as stream:
-        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-    return image, digest
+    return image, reference_digest(path)
 
 
 def qt_transform(values):
@@ -61,23 +64,32 @@ class ReferenceOverlay:
             key = layer.layer_id
             source = (layer.image_path, layer.image_sha256, layer.width, layer.height)
             if reload or self._sources.get(key) != source:
-                if key in self.items:
+                previous = self.items.get(key) if self._sources.get(key) == source else None
+                if previous is None and key in self.items:
                     self.view.scene().removeItem(self.items.pop(key))
                 self._sources[key] = source
                 try:
-                    image, digest = read_reference_image(layer.image_path)
-                    if digest != layer.image_sha256 or (image.width(), image.height()) != (layer.width, layer.height):
-                        raise ValueError('图片内容或尺寸已改变；请重新定位或重新配准')
-                    item = QGraphicsPixmapItem(QPixmap.fromImage(image))
-                    item.setData(1, 'REFERENCE')
-                    item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-                    item.setAcceptHoverEvents(False)
-                    item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, False)
-                    item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
-                    self.view.scene().addItem(item)
-                    self.items[key] = item
+                    if previous is not None:
+                        # Export must still verify file contents; identical bytes
+                        # can reuse the decoded pixmap without a second raster copy.
+                        if reference_digest(layer.image_path) != layer.image_sha256:
+                            raise ValueError('图片内容已改变；请重新定位或重新配准')
+                    else:
+                        image, digest = read_reference_image(layer.image_path)
+                        if digest != layer.image_sha256 or (image.width(), image.height()) != (layer.width, layer.height):
+                            raise ValueError('图片内容或尺寸已改变；请重新定位或重新配准')
+                        item = QGraphicsPixmapItem(QPixmap.fromImage(image))
+                        item.setData(1, 'REFERENCE')
+                        item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                        item.setAcceptHoverEvents(False)
+                        item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, False)
+                        item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+                        self.view.scene().addItem(item)
+                        self.items[key] = item
                     self.status[key] = '已配准' if layer.transform else '待配准（尚未叠加）'
                 except (ValueError, OSError) as exc:
+                    if key in self.items:
+                        self.view.scene().removeItem(self.items.pop(key))
                     self.status[key] = f'图片缺失或不可用：{exc}'
             elif key in self.items:
                 self.status[key] = '已配准' if layer.transform else '待配准（尚未叠加）'

@@ -1,0 +1,541 @@
+{
+  "baseline_commit": "3a2c2518ddeba2999c4f2c4d6e0c627d0f24ddcc",
+  "order": [
+    "before-1",
+    "after-1",
+    "after-2",
+    "before-2",
+    "before-3",
+    "after-3"
+  ],
+  "runs": [
+    {
+      "round": 1,
+      "version": "before",
+      "result": {
+        "method": "Qt CPU dispatch, processEvents, viewport.render(QImage), PNG encode/write; not screen FPS",
+        "backend": "offscreen",
+        "python": "3.12.14",
+        "pyside": "6.12.0",
+        "events": 24,
+        "case_filter": "administrative:region:europe",
+        "memory_before": {
+          "working_set_mb": 81.62,
+          "private_mb": 664.68
+        },
+        "cases": [
+          {
+            "display": "administrative",
+            "region": true,
+            "extent": "europe",
+            "scale": 15.92,
+            "lod": 2,
+            "wheel": {
+              "median_ms": 0.098,
+              "p95_ms": 0.239
+            },
+            "event_refresh": {
+              "median_ms": 80.27,
+              "p95_ms": 163.558
+            },
+            "draw": {
+              "median_ms": 93.121,
+              "p95_ms": 102.608
+            },
+            "pan_refresh": {
+              "median_ms": 5.439,
+              "p95_ms": 37.766
+            },
+            "cold_draw_ms": 139.136,
+            "cold_label_ms": 100.344,
+            "warm_label": {
+              "median_ms": 0.005,
+              "p95_ms": 0.022
+            },
+            "labels": 3,
+            "png_cold_ms": 368.161,
+            "png_warm": {
+              "median_ms": 249.403,
+              "p95_ms": 250.116
+            },
+            "memory": {
+              "working_set_mb": 610.17,
+              "private_mb": 1194.28
+            }
+          }
+        ],
+        "adm1_sha256": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+        "cold_load_ms": 5106.657,
+        "feature_count": 4596,
+        "source_items": 8823,
+        "viewport": [
+          800,
+          800
+        ],
+        "memory_loaded": {
+          "working_set_mb": 552.23,
+          "private_mb": 1133.75
+        },
+        "stress": [
+          {
+            "cycle": 0,
+            "memory": {
+              "working_set_mb": 610.17,
+              "private_mb": 1194.28
+            },
+            "scene_items": 9556,
+            "text_paths": 30,
+            "glyph_paths": 466,
+            "word_paths": 47,
+            "layouts": 7,
+            "region_cache": 30
+          }
+        ],
+        "memory_final": {
+          "working_set_mb": 610.18,
+          "private_mb": 1194.28
+        }
+      }
+    },
+    {
+      "round": 1,
+      "version": "after",
+      "result": {
+        "method": "Qt CPU dispatch, processEvents, viewport.render(QImage), PNG encode/write; not screen FPS",
+        "backend": "offscreen",
+        "python": "3.12.14",
+        "pyside": "6.12.0",
+        "events": 24,
+        "case_filter": "administrative:region:europe",
+        "memory_before": {
+          "working_set_mb": 79.65,
+          "private_mb": 662.36
+        },
+        "cases": [
+          {
+            "display": "administrative",
+            "region": true,
+            "extent": "europe",
+            "scale": 15.92,
+            "lod": 2,
+            "wheel": {
+              "median_ms": 0.096,
+              "p95_ms": 0.226
+            },
+            "event_refresh": {
+              "median_ms": 80.564,
+              "p95_ms": 134.689
+            },
+            "draw": {
+              "median_ms": 91.795,
+              "p95_ms": 99.577
+            },
+            "pan_refresh": {
+              "median_ms": 5.472,
+              "p95_ms": 36.911
+            },
+            "cold_draw_ms": 99.835,
+            "cold_label_ms": 103.052,
+            "warm_label": {
+              "median_ms": 0.006,
+              "p95_ms": 0.035
+            },
+            "labels": 3,
+            "png_cold_ms": 297.0,
+            "png_warm": {
+              "median_ms": 182.147,
+              "p95_ms": 183.7
+            },
+            "memory": {
+              "working_set_mb": 607.19,
+              "private_mb": 1191.13
+            }
+          }
+        ],
+        "adm1_sha256": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+        "cold_load_ms": 4875.301,
+        "feature_count": 4596,
+        "source_items": 8823,
+        "viewport": [
+          800,
+          800
+        ],
+        "memory_loaded": {
+          "working_set_mb": 551.97,
+          "private_mb": 1133.43
+        },
+        "stress": [
+          {
+            "cycle": 0,
+            "memory": {
+              "working_set_mb": 607.2,
+              "private_mb": 1191.13
+            },
+            "scene_items": 9556,
+            "text_paths": 23,
+            "glyph_paths": 448,
+            "word_paths": 30,
+            "layouts": 6,
+            "region_cache": 30
+          }
+        ],
+        "memory_final": {
+          "working_set_mb": 607.2,
+          "private_mb": 1191.13
+        }
+      }
+    },
+    {
+      "round": 2,
+      "version": "before",
+      "result": {
+        "method": "Qt CPU dispatch, processEvents, viewport.render(QImage), PNG encode/write; not screen FPS",
+        "backend": "offscreen",
+        "python": "3.12.14",
+        "pyside": "6.12.0",
+        "events": 24,
+        "case_filter": "administrative:region:europe",
+        "memory_before": {
+          "working_set_mb": 80.0,
+          "private_mb": 663.87
+        },
+        "cases": [
+          {
+            "display": "administrative",
+            "region": true,
+            "extent": "europe",
+            "scale": 15.92,
+            "lod": 2,
+            "wheel": {
+              "median_ms": 0.092,
+              "p95_ms": 0.242
+            },
+            "event_refresh": {
+              "median_ms": 78.391,
+              "p95_ms": 85.231
+            },
+            "draw": {
+              "median_ms": 92.986,
+              "p95_ms": 104.491
+            },
+            "pan_refresh": {
+              "median_ms": 4.89,
+              "p95_ms": 6.924
+            },
+            "cold_draw_ms": 94.497,
+            "cold_label_ms": 95.588,
+            "warm_label": {
+              "median_ms": 0.005,
+              "p95_ms": 0.02
+            },
+            "labels": 3,
+            "png_cold_ms": 362.409,
+            "png_warm": {
+              "median_ms": 255.337,
+              "p95_ms": 259.739
+            },
+            "memory": {
+              "working_set_mb": 612.11,
+              "private_mb": 1196.28
+            }
+          }
+        ],
+        "adm1_sha256": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+        "cold_load_ms": 4803.632,
+        "feature_count": 4596,
+        "source_items": 8823,
+        "viewport": [
+          800,
+          800
+        ],
+        "memory_loaded": {
+          "working_set_mb": 553.03,
+          "private_mb": 1134.47
+        },
+        "stress": [
+          {
+            "cycle": 0,
+            "memory": {
+              "working_set_mb": 612.11,
+              "private_mb": 1196.28
+            },
+            "scene_items": 9556,
+            "text_paths": 30,
+            "glyph_paths": 466,
+            "word_paths": 47,
+            "layouts": 5,
+            "region_cache": 30
+          }
+        ],
+        "memory_final": {
+          "working_set_mb": 612.12,
+          "private_mb": 1196.28
+        }
+      }
+    },
+    {
+      "round": 2,
+      "version": "after",
+      "result": {
+        "method": "Qt CPU dispatch, processEvents, viewport.render(QImage), PNG encode/write; not screen FPS",
+        "backend": "offscreen",
+        "python": "3.12.14",
+        "pyside": "6.12.0",
+        "events": 24,
+        "case_filter": "administrative:region:europe",
+        "memory_before": {
+          "working_set_mb": 79.49,
+          "private_mb": 662.09
+        },
+        "cases": [
+          {
+            "display": "administrative",
+            "region": true,
+            "extent": "europe",
+            "scale": 15.92,
+            "lod": 2,
+            "wheel": {
+              "median_ms": 0.096,
+              "p95_ms": 0.159
+            },
+            "event_refresh": {
+              "median_ms": 80.835,
+              "p95_ms": 140.933
+            },
+            "draw": {
+              "median_ms": 93.203,
+              "p95_ms": 107.941
+            },
+            "pan_refresh": {
+              "median_ms": 5.637,
+              "p95_ms": 38.805
+            },
+            "cold_draw_ms": 110.798,
+            "cold_label_ms": 100.658,
+            "warm_label": {
+              "median_ms": 0.005,
+              "p95_ms": 0.021
+            },
+            "labels": 3,
+            "png_cold_ms": 303.369,
+            "png_warm": {
+              "median_ms": 186.503,
+              "p95_ms": 191.509
+            },
+            "memory": {
+              "working_set_mb": 606.44,
+              "private_mb": 1190.25
+            }
+          }
+        ],
+        "adm1_sha256": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+        "cold_load_ms": 4766.627,
+        "feature_count": 4596,
+        "source_items": 8823,
+        "viewport": [
+          800,
+          800
+        ],
+        "memory_loaded": {
+          "working_set_mb": 551.68,
+          "private_mb": 1133.24
+        },
+        "stress": [
+          {
+            "cycle": 0,
+            "memory": {
+              "working_set_mb": 606.45,
+              "private_mb": 1190.25
+            },
+            "scene_items": 9556,
+            "text_paths": 30,
+            "glyph_paths": 466,
+            "word_paths": 47,
+            "layouts": 7,
+            "region_cache": 30
+          }
+        ],
+        "memory_final": {
+          "working_set_mb": 606.45,
+          "private_mb": 1190.25
+        }
+      }
+    },
+    {
+      "round": 3,
+      "version": "before",
+      "result": {
+        "method": "Qt CPU dispatch, processEvents, viewport.render(QImage), PNG encode/write; not screen FPS",
+        "backend": "offscreen",
+        "python": "3.12.14",
+        "pyside": "6.12.0",
+        "events": 24,
+        "case_filter": "administrative:region:europe",
+        "memory_before": {
+          "working_set_mb": 80.0,
+          "private_mb": 663.9
+        },
+        "cases": [
+          {
+            "display": "administrative",
+            "region": true,
+            "extent": "europe",
+            "scale": 15.92,
+            "lod": 2,
+            "wheel": {
+              "median_ms": 0.107,
+              "p95_ms": 0.182
+            },
+            "event_refresh": {
+              "median_ms": 80.579,
+              "p95_ms": 153.387
+            },
+            "draw": {
+              "median_ms": 92.793,
+              "p95_ms": 100.677
+            },
+            "pan_refresh": {
+              "median_ms": 5.671,
+              "p95_ms": 38.086
+            },
+            "cold_draw_ms": 137.08,
+            "cold_label_ms": 100.854,
+            "warm_label": {
+              "median_ms": 0.005,
+              "p95_ms": 0.022
+            },
+            "labels": 3,
+            "png_cold_ms": 361.053,
+            "png_warm": {
+              "median_ms": 251.51,
+              "p95_ms": 252.684
+            },
+            "memory": {
+              "working_set_mb": 611.6,
+              "private_mb": 1195.8
+            }
+          }
+        ],
+        "adm1_sha256": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+        "cold_load_ms": 4832.318,
+        "feature_count": 4596,
+        "source_items": 8823,
+        "viewport": [
+          800,
+          800
+        ],
+        "memory_loaded": {
+          "working_set_mb": 553.11,
+          "private_mb": 1134.53
+        },
+        "stress": [
+          {
+            "cycle": 0,
+            "memory": {
+              "working_set_mb": 611.6,
+              "private_mb": 1195.8
+            },
+            "scene_items": 9556,
+            "text_paths": 30,
+            "glyph_paths": 466,
+            "word_paths": 47,
+            "layouts": 8,
+            "region_cache": 30
+          }
+        ],
+        "memory_final": {
+          "working_set_mb": 611.61,
+          "private_mb": 1195.8
+        }
+      }
+    },
+    {
+      "round": 3,
+      "version": "after",
+      "result": {
+        "method": "Qt CPU dispatch, processEvents, viewport.render(QImage), PNG encode/write; not screen FPS",
+        "backend": "offscreen",
+        "python": "3.12.14",
+        "pyside": "6.12.0",
+        "events": 24,
+        "case_filter": "administrative:region:europe",
+        "memory_before": {
+          "working_set_mb": 80.15,
+          "private_mb": 662.96
+        },
+        "cases": [
+          {
+            "display": "administrative",
+            "region": true,
+            "extent": "europe",
+            "scale": 15.92,
+            "lod": 2,
+            "wheel": {
+              "median_ms": 0.094,
+              "p95_ms": 0.125
+            },
+            "event_refresh": {
+              "median_ms": 79.721,
+              "p95_ms": 88.52
+            },
+            "draw": {
+              "median_ms": 93.18,
+              "p95_ms": 106.377
+            },
+            "pan_refresh": {
+              "median_ms": 4.776,
+              "p95_ms": 7.028
+            },
+            "cold_draw_ms": 122.863,
+            "cold_label_ms": 104.155,
+            "warm_label": {
+              "median_ms": 0.005,
+              "p95_ms": 0.024
+            },
+            "labels": 3,
+            "png_cold_ms": 294.687,
+            "png_warm": {
+              "median_ms": 194.725,
+              "p95_ms": 198.853
+            },
+            "memory": {
+              "working_set_mb": 606.73,
+              "private_mb": 1190.56
+            }
+          }
+        ],
+        "adm1_sha256": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+        "cold_load_ms": 4810.757,
+        "feature_count": 4596,
+        "source_items": 8823,
+        "viewport": [
+          800,
+          800
+        ],
+        "memory_loaded": {
+          "working_set_mb": 553.05,
+          "private_mb": 1134.34
+        },
+        "stress": [
+          {
+            "cycle": 0,
+            "memory": {
+              "working_set_mb": 606.73,
+              "private_mb": 1190.56
+            },
+            "scene_items": 9556,
+            "text_paths": 30,
+            "glyph_paths": 466,
+            "word_paths": 47,
+            "layouts": 5,
+            "region_cache": 30
+          }
+        ],
+        "memory_final": {
+          "working_set_mb": 606.74,
+          "private_mb": 1190.56
+        }
+      }
+    }
+  ]
+}

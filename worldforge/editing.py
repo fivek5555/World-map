@@ -72,13 +72,13 @@ class EditingMixin(VisualizationMixin):
             action.setEnabled(ready and not self.editor.stroke_active)
         self.export_action.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
         self.display_selector.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
-        title="WorldForge v0.8.3"
+        title="WorldForge v0.8.4"
         if hasattr(self.editor.project.dataset, 'name'):
             title += f" — {self.editor.project.dataset.name}"
         workspace = getattr(self, 'geographies', {}).get(getattr(self, 'active_geography', None))
         if workspace and workspace.dataset:
             meta = workspace.dataset.metadata
-            title = f'WorldForge v0.8.3 — {meta.display_name} · {meta.year} [{meta.geographic_scope}]'
+            title = f'WorldForge v0.8.4 — {meta.display_name} · {meta.year} [{meta.geographic_scope}]'
         if self.project_path:
             title+=f" — {self.project_path.name}"
         if self.editor.dirty:
