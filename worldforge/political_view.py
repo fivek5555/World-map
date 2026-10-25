@@ -1,13 +1,19 @@
 """Political overlay and shared on-screen/export label placement."""
+from collections import OrderedDict
 from dataclasses import dataclass
-from math import sqrt
+from math import sqrt, hypot, ceil
+from unicodedata import combining
 
-from PySide6.QtCore import QPointF,QRectF,Qt
-from PySide6.QtGui import QColor,QFont,QPainterPath,QPen,QTransform
+from PySide6.QtCore import QPointF,QRectF,Qt,QTimer
+from PySide6.QtGui import QColor,QFont,QFontMetricsF,QPainterPath,QPen,QTransform
 from PySide6.QtWidgets import QGraphicsItem,QGraphicsPathItem
-from shapely.geometry import box
+from shapely import clip_by_rect, STRtree
+from shapely.geometry import box, Point
 
-from .political_geometry import PoliticalGeometry
+from .political_geometry import PoliticalGeometry, polygon_parts
+from shapely.ops import polylabel
+from .country_labels import CountryLabelPolicy
+from .label_geometry import analyze_component
 
 
 def geometry_path(geometry):
@@ -65,17 +71,36 @@ class LabelPlacement:
     pixel_center: QPointF
     pixel_box: QRectF
     font_size: int
+    layout_kind: str = 'flat'
+    glyph_centers: tuple = ()
+    glyph_angles: tuple = ()
 
 
 class PoliticalOverlay:
     def __init__(self,view):
         self.view=view
         self.project=None
+        self._label_pending=False
+        self.label_policy=CountryLabelPolicy()
+        self.label_timer=QTimer(view)
+        self.label_timer.setSingleShot(True)
+        self.label_timer.setInterval(80)
+        self.label_timer.timeout.connect(self._flush_labels)
+        self._foreign_key=None
+        self.foreign_tree=None
+        self._label_signature=None
         self.engine=PoliticalGeometry({})
         self.fill_items={}
         self.label_items={}
         self.paths={}
         self.text_paths={}
+        self.layout_cache=OrderedDict()
+        self.component_metrics={}
+        self.territory_routes={}
+        self.route_analyses=0
+        self.glyph_paths={}
+        self.word_paths={}
+        self.layout_computations=0
         self.border_item=self.view.scene().addPath(QPainterPath(),border_pen())
         self._passive(self.border_item,13)
         self.border_item.setVisible(False)
@@ -88,19 +113,27 @@ class PoliticalOverlay:
         item.setZValue(z)
 
     def reset(self,features):
+        self.label_timer.stop()
+        self.label_policy=CountryLabelPolicy()
+        self._foreign_key=None
+        self.foreign_tree=None
         for item in (*self.fill_items.values(),*self.label_items.values()):
             self.view.scene().removeItem(item)
         self.fill_items.clear()
         self.label_items.clear()
         self.paths.clear()
+        self.layout_cache.clear()
+        self.component_metrics.clear()
+        self.territory_routes.clear()
         self.engine=PoliticalGeometry(features)
+        self._label_signature=None
         self.project=None
         self.border_item.setPath(QPainterPath())
         self.border_item.setVisible(False)
 
     def active(self):
         layer=self.view.layers.get('ADM1')
-        return bool(self.view.display_mode=='political' and layer and layer.visible and layer.ready and self.project is not None)
+        return bool((self.view.display_mode=='political' or getattr(self.view, 'lod', None) and self.view.lod.enabled) and layer and layer.visible and layer.ready and self.project is not None)
 
     def sync(self):
         if self.project is None: return
@@ -129,65 +162,316 @@ class PoliticalOverlay:
         active=self.active()
         self.border_item.setVisible(active)
         for item in self.fill_items.values(): item.setVisible(active)
-        if not active:
-            for item in self.label_items.values(): item.setVisible(False)
-        else:
-            self.update_labels()
+        self.update_labels()
+        if getattr(self.view, "lod", None): self.view.lod.visibility()
 
-    def text_path(self,name,size):
-        key=(name,size)
+    def text_path(self,name,size,compact=False):
+        key=(name,size,compact)
         if key not in self.text_paths:
             font=QFont('Microsoft YaHei UI')
             font.setPixelSize(size)
             font.setBold(True)
+            font.setLetterSpacing(QFont.SpacingType.PercentageSpacing,104 if size>=18 else 100)
             path=QPainterPath()
-            path.addText(0,0,font,name)
+            # Compact world annotations retain the full name, including CJK.
+            lines=[name]
+            if compact and len(name)>4:
+                cut=len(name)-2 if len(name)<=8 and name.endswith(('帝国','王国','联邦')) else ceil(len(name)/2)
+                lines=[name[:cut],name[cut:]]
+            for index,line in enumerate(lines):
+                glyphs=QPainterPath()
+                glyphs.addText(0,index*size*1.25,font,line)
+                path.addPath(QTransform.fromTranslate(-glyphs.boundingRect().center().x(),0).map(glyphs))
             center=path.boundingRect().center()
             self.text_paths[key]=QTransform.fromTranslate(-center.x(),-center.y()).map(path)
         return self.text_paths[key]
 
-    def layout_labels(self,source,scale,width,height):
-        if self.project is None or scale<=0: return []
-        viewport=QRectF(0,0,width,height)
-        occupied=[]
-        placements=[]
-        shapes=sorted(self.engine.countries.values(),key=lambda shape:(-shape.geometry.area,shape.country_id))
-        for shape in shapes:
-            name=self.project.countries[shape.country_id].name
-            placed=False
-            for index,component in enumerate(shape.components):
-                left,bottom,right,top=component.bounds
-                bounds=QRectF(left,-top,right-left,top-bottom)
-                if not bounds.intersects(source): continue
-                minimum=self.text_path(name,9).boundingRect().adjusted(-2,-2,2,2)
-                if bounds.width()*scale<minimum.width() or bounds.height()*scale<minimum.height(): continue
-                point=shape.anchor(index)
+    def _glyphs(self,name):
+        result=[]
+        for character in name:
+            if result and (combining(character) or character == '\ufe0f' or result[-1].endswith('\u200d')):
+                result[-1]+=character
+            else:
+                result.append(character)
+        return result
+
+    def _glyph_path(self,character,size):
+        key=(character,size)
+        if key not in self.glyph_paths:
+            font=QFont('Microsoft YaHei UI')
+            font.setPixelSize(size)
+            font.setBold(True)
+            path=QPainterPath()
+            path.addText(0,0,font,character)
+            bounds=path.boundingRect()
+            path=QTransform.fromTranslate(-bounds.center().x(),-bounds.center().y()).map(path)
+            advance=QFontMetricsF(font).horizontalAdvance(character)
+            self.glyph_paths[key]=(path,max(advance,size*.32))
+        return self.glyph_paths[key]
+
+    def _straight_word_placement(self,shape,index,component,name,route,source,scale,viewport,occupied,visible_area):
+        tangent=route.point(0)[1]
+        rotation=max(-25,min(25,tangent))
+        max_size=min(44,max(16,int(sqrt(visible_area)*scale*.32)))
+        anchors=[shape.anchor(index)]
+        for along in (0,route.span*.08,-route.span*.08):
+            point,_=route.point(along)
+            anchors.append(Point(point))
+        for size in range(max_size,15,-2):
+            key=(name,size)
+            path=self.word_paths.get(key)
+            if path is None:
+                font=QFont('Microsoft YaHei UI')
+                font.setPixelSize(size)
+                font.setBold(True)
+                font.setLetterSpacing(QFont.SpacingType.PercentageSpacing,125)
+                path=QPainterPath()
+                path.addText(0,0,font,name)
+                center=path.boundingRect().center()
+                path=QTransform.fromTranslate(-center.x(),-center.y()).map(path)
+                self.word_paths[key]=path
+            rotated=QTransform().rotate(rotation).map(path)
+            bounds=rotated.boundingRect().adjusted(-2,-2,2,2)
+            for point in anchors:
                 anchor=QPointF(point.x,-point.y)
                 pixel=QPointF((anchor.x()-source.left())*scale,(anchor.y()-source.top())*scale)
-                desired=min(26,max(9,int(sqrt(component.area)*scale*0.22)))
-                for size in range(desired,8,-1):
-                    path=self.text_path(name,size)
-                    rect=path.boundingRect().adjusted(-2,-2,2,2)
-                    pixel_box=rect.translated(pixel)
-                    if not viewport.contains(pixel_box): continue
-                    if any(pixel_box.intersects(other) for other in occupied): continue
-                    half_width=rect.width()/scale/2
-                    half_height=rect.height()/scale/2
-                    if not component.covers(box(point.x-half_width,point.y-half_height,
-                                                point.x+half_width,point.y+half_height)):
-                        continue
-                    occupied.append(pixel_box.adjusted(-3,-3,3,3))
-                    placements.append(LabelPlacement(shape.country_id,path,anchor,pixel,pixel_box,size))
-                    placed=True
-                    break
-                if placed: break
-        return placements
+                pixel_box=bounds.translated(pixel)
+                if not viewport.contains(pixel_box): continue
+                if any(pixel_box.intersects(other) for other in occupied): continue
+                footprint=box(point.x+bounds.left()/scale,point.y-bounds.bottom()/scale,
+                              point.x+bounds.right()/scale,point.y-bounds.top()/scale)
+                if not component.covers(footprint): continue
+                # The whole rotated word has one conservative land footprint.
+                # These centers are useful for validation; the path is rendered
+                # as one object to preserve shaping of Latin and CJK text.
+                length=bounds.width()/scale
+                centers=tuple((point.x+route.axis[0]*length*(i/(len(name)-1)-.5),
+                               point.y+route.axis[1]*length*(i/(len(name)-1)-.5))
+                              for i in range(len(name)))
+                return LabelPlacement(shape.country_id,rotated,anchor,pixel,pixel_box,size,
+                                      'axis',centers,(rotation,)*len(name))
+        return None
 
-    def update_labels(self):
-        if not self.active(): return
+    def _strategic_placement(self,shape,index,component,name,source,scale,viewport,occupied,visible_area):
+        if len(name)<2: return None
+        key=(shape.country_id,index)
+        cached=self.territory_routes.get(key)
+        if cached is None or cached[0] is not shape:
+            cached=(shape,analyze_component(component))
+            self.territory_routes[key]=cached
+            self.route_analyses+=1
+        route=cached[1]
+        if route is None: return None
+        glyphs=self._glyphs(name)
+        if len(glyphs)<2: return None
+        max_size=min(56,max(12,int(sqrt(visible_area)*scale*.32)))
+        for size in range(max_size,11,-2):
+            metrics=[self._glyph_path(character,size) for character in glyphs]
+            advances=[advance for _,advance in metrics]
+            base=sum(advances)
+            available=route.span*scale*.76
+            if base>available: continue
+            for spacing in (.55,.35,.18,1.15,.85):
+                gap=min(size*spacing,max(size*.08,(available-base)/(len(glyphs)-1)))
+                length=base+gap*(len(glyphs)-1)
+                if length>available+1: continue
+                for curved in (True,False) if route.curved else (False,):
+                    for along_shift in (0.0,route.span*.08,-route.span*.08,
+                                        route.span*.16,-route.span*.16):
+                        for side_shift in (0.0,-route.span*.035,route.span*.035):
+                            path=QPainterPath()
+                            offset=-length/2
+                            centers=[]
+                            angles=[]
+                            valid=True
+                            anchor_geo,_=route.point(along_shift,curve=curved,shift=side_shift)
+                            anchor=QPointF(anchor_geo[0],-anchor_geo[1])
+                            pixel=QPointF((anchor.x()-source.left())*scale,(anchor.y()-source.top())*scale)
+                            for glyph,advance in metrics:
+                                along=along_shift+(offset+advance/2)/scale
+                                (x,y),tangent=route.point(along,curve=curved,shift=side_shift)
+                                rotation=max(-25,min(25,tangent))
+                                if curved and abs(tangent)>31:
+                                    valid=False; break
+                                dx,dy=(x-anchor_geo[0])*scale,-(y-anchor_geo[1])*scale
+                                drawn=QTransform().translate(dx,dy).rotate(rotation).map(glyph)
+                                bounds=drawn.boundingRect().adjusted(-1.5,-1.5,1.5,1.5)
+                                scene=bounds.translated(pixel)
+                                if not viewport.contains(scene): valid=False; break
+                                if not component.covers(box(x+bounds.left()/scale,
+                                                            y-bounds.bottom()/scale,
+                                                            x+bounds.right()/scale,
+                                                            y-bounds.top()/scale)):
+                                    valid=False; break
+                                path.addPath(drawn)
+                                centers.append((x,y))
+                                angles.append(rotation)
+                                offset+=advance+gap
+                            if not valid or curved and (max(angles)-min(angles)>30 or
+                                                         any(abs(a-b)>15 for a,b in zip(angles,angles[1:]))):
+                                continue
+                            pixel_box=path.boundingRect().adjusted(-2,-2,2,2).translated(pixel)
+                            if any(pixel_box.intersects(other) for other in occupied): continue
+                            if not curved and size<24:
+                                whole=self._straight_word_placement(shape,index,component,name,route,
+                                    source,scale,viewport,occupied,visible_area)
+                                if whole is not None and whole.font_size>=size+6:
+                                    return whole
+                            return LabelPlacement(shape.country_id,path,anchor,pixel,pixel_box,size,
+                                                  'curve' if curved else 'axis',tuple(centers),tuple(angles))
+        return self._straight_word_placement(shape,index,component,name,route,
+                    source,scale,viewport,occupied,visible_area)
+
+    def layout_labels(self,source,scale,width,height,*,band=None):
+        """Place one name per country, preferring its best visible land component.
+
+        World-scale compact names may extend over neutral space; they never
+        cover another owned country. Continental names stay inside the land.
+        Cache scene/export layouts separately by their exact viewport. Ownership
+        changes replace CountryShape objects; renames invalidate the key without
+        rebuilding geometry. Text and original component anchors are also cached.
+        """
+        if self.project is None or scale<=0: return []
+        band=band or ('world' if scale<6.5 else 'strategy')
+        if band=='close': return []
+        country_key=tuple((cid,id(shape)) for cid,shape in sorted(self.engine.countries.items()))
+        if country_key!=self._foreign_key:
+            self._foreign_key=country_key
+            self.foreign_ids=[cid for cid,_ in country_key]
+            self.foreign_tree=STRtree([self.engine.countries[cid].geometry for cid in self.foreign_ids])
+        key=(band,source.x(),source.y(),source.width(),source.height(),scale,width,height,
+             tuple((cid,id(shape),self.project.countries[cid].name)
+                   for cid,shape in sorted(self.engine.countries.items())))
+        if key in self.layout_cache:
+            self.layout_cache.move_to_end(key)
+            return self.layout_cache[key]
+        self.layout_computations+=1
+        viewport=QRectF(0,0,width,height)
+        geographic_view=box(source.left(),-source.bottom(),source.right(),-source.top())
+        occupied=[]
+        placements=[]
+        visible=[]
+        for cid in set(self.component_metrics)-set(self.engine.countries): self.component_metrics.pop(cid)
+        for key in [key for key in self.territory_routes if key[0] not in self.engine.countries]:
+            self.territory_routes.pop(key)
+        for shape in self.engine.countries.values():
+            metrics=self.component_metrics.get(shape.country_id)
+            if metrics is None or metrics[0] is not shape:
+                metrics=(shape,tuple((component.bounds,component.area) for component in shape.components))
+                self.component_metrics[shape.country_id]=metrics
+            components=[]
+            for index,component in enumerate(shape.components):
+                (left,bottom,right,top),whole_area=metrics[1][index]
+                bounds=QRectF(left,-top,right-left,top-bottom)
+                if not bounds.intersects(source): continue
+                if whole_area*scale*scale<12: continue
+                # Fast rectangular clipping is only a label-placement aid. Use
+                # exact intersection if it produces an invalid polygon; country
+                # fills, boundaries and hit geometry always remain original.
+                if source.contains(bounds):
+                    components.append((whole_area,index,component,(component,)))
+                    continue
+                clipped=clip_by_rect(component,*geographic_view.bounds)
+                if not clipped.is_valid: clipped=component.intersection(geographic_view)
+                parts=polygon_parts(clipped)
+                if parts: components.append((sum(p.area for p in parts),index,component,parts))
+            if components:
+                components.sort(key=lambda entry:(-entry[0],entry[1]))
+                visible.append((sum(entry[0] for entry in components),shape,components))
+        visible.sort(key=lambda entry:(-entry[0],entry[1].country_id))
+        for area,shape,components in visible:
+            name=self.project.countries[shape.country_id].name
+            placed=False
+            minimum=self.text_path(name,10,compact=True).boundingRect().adjusted(-2,-2,2,2)
+            for visible_area,index,component,parts in components:
+                left,bottom,right,top=component.bounds
+                if band!='world' and (min((right-left)*scale,width)<minimum.width() or min((top-bottom)*scale,height)<minimum.height()): continue
+                if band=='strategy':
+                    strategic=self._strategic_placement(shape,index,component,name,source,scale,viewport,occupied,visible_area)
+                    if strategic is not None:
+                        occupied.append(strategic.pixel_box.adjusted(-3,-3,3,3))
+                        placements.append(strategic)
+                        placed=True
+                        break
+                point=shape.anchor(index)
+                def candidates():
+                    if geographic_view.covers(point): yield point
+                    # If the main anchor is off-screen, label visible land,
+                    # never a centroid in the ocean.
+                    for part in sorted(parts,key=lambda p:(-p.area,p.bounds)):
+                        if part is component: continue
+                        span=min(part.bounds[2]-part.bounds[0],part.bounds[3]-part.bounds[1])
+                        if span*scale<minimum.height(): continue
+                        yield polylabel(part,tolerance=max(span/40,0.001))
+                desired=(min(14,max(10,int(sqrt(visible_area)*scale*0.22))) if band=='world'
+                         else min(56,max(12,int(sqrt(visible_area)*scale*0.32))))
+                for point in candidates():
+                    anchor=QPointF(point.x,-point.y)
+                    pixel=QPointF((anchor.x()-source.left())*scale,(anchor.y()-source.top())*scale)
+                    variants=[(size,False,False) for size in range(desired,9,-1)]
+                    variants.extend([(11,True,band=='world'),(10,True,band=='world')])
+                    for size,compact,annotation in variants:
+                        path=self.text_path(name,size,compact)
+                        rect=path.boundingRect().adjusted(-2,-2,2,2)
+                        pixel_box=rect.translated(pixel)
+                        if not viewport.contains(pixel_box): continue
+                        if any(pixel_box.intersects(other) for other in occupied): continue
+                        half_width=rect.width()/scale/2
+                        half_height=rect.height()/scale/2
+                        footprint=box(point.x-half_width,point.y-half_height,
+                                      point.x+half_width,point.y+half_height)
+                        if annotation:
+                            # At world scale a readable long name cannot fit in
+                            # a small country. Allow its compact annotation over
+                            # neutral space, but never another owned territory.
+                            if any(self.foreign_ids[int(i)]!=shape.country_id
+                                   for i in self.foreign_tree.query(footprint,predicate='intersects')): continue
+                        elif not component.covers(footprint): continue
+                        occupied.append(pixel_box.adjusted(-3,-3,3,3))
+                        placements.append(LabelPlacement(shape.country_id,path,anchor,pixel,pixel_box,size))
+                        placed=True
+                        break
+                    if placed: break
+                if placed: break
+        self.layout_cache[key]=tuple(placements)
+        if len(self.layout_cache)>16: self.layout_cache.popitem(last=False)
+        return self.layout_cache[key]
+
+    def labels_visible(self):
+        layer=self.view.layers.get('ADM1')
+        transform=self.view.viewportTransform()
+        band=self.label_policy.update(hypot(transform.m11(),transform.m12()))
+        return bool(layer and layer.ready and layer.visible and self.project is not None and band!='close')
+
+    def update_labels(self, *, defer=False):
+        if getattr(self.view, '_wheel_updating', False): return
+        if not self.labels_visible():
+            self.label_timer.stop()
+            self._label_signature=None
+            for item in self.label_items.values(): item.setVisible(False)
+            return
+        if defer:
+            self.label_timer.start()
+        else:
+            self.label_timer.stop()
+            self._flush_labels()
+
+    def _flush_labels(self):
+        self._label_pending = False
+        if not self.labels_visible():
+            self._label_signature = None
+            for item in self.label_items.values(): item.setVisible(False)
+            return
+        signature = (self.label_policy.band,tuple(self.view.transform().__getattribute__(f'm{i}{j}')() for i in range(1,4) for j in range(1,4)),
+                     self.view.horizontalScrollBar().value(),self.view.verticalScrollBar().value(),
+                     self.view.viewport().width(),self.view.viewport().height(),
+                     tuple((cid,c.name) for cid,c in self.project.countries.items()),
+                     self.engine.union_count)
+        if signature == self._label_signature: return
+        self._label_signature = signature
         source=self.view.mapToScene(self.view.viewport().rect()).boundingRect()
         scale=self.view.transform().m11()
-        placements=self.layout_labels(source,scale,self.view.viewport().width(),self.view.viewport().height())
+        placements=self.layout_labels(source,scale,self.view.viewport().width(),self.view.viewport().height(),band=self.label_policy.band)
         for item in self.label_items.values(): item.setVisible(False)
         for placement in placements:
             item=self.label_items.get(placement.country_id)

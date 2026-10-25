@@ -70,7 +70,7 @@ class EditingUITests(unittest.TestCase):
         window=self.window
         first=window.create_country("甲国","#112233")
         second=window.create_country("乙国","#445566")
-        ids=tuple(id(i) for i in window.map_view.scene().items())
+        ids=tuple(id(i) for items in window.map_view.feature_items.values() for i in items)
         window.editor.set_current(first)
         window.country_panel.mode.setCurrentIndex(1)
         self.click_beijing()
@@ -85,7 +85,7 @@ class EditingUITests(unittest.TestCase):
         self.assertEqual(window.map_view.selected_id,self.beijing.feature_id)
         window.map_view.select_feature(None)
         self.assertTrue(all(i.brush().color().name()=="#445566" for i in window.map_view.feature_items[self.beijing.feature_id]))
-        self.assertEqual(set(ids),{id(i) for i in window.map_view.scene().items()})
+        self.assertEqual(set(ids),{id(i) for items in window.map_view.feature_items.values() for i in items})
         window.country_panel.mode.setCurrentIndex(2)
         self.click_beijing()
         self.assertNotIn(self.beijing.feature_id,window.editor.project.ownership)

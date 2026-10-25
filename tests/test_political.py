@@ -153,7 +153,7 @@ class PoliticalUITests(unittest.TestCase):
         self.view.scale(7,7)
         self.view.centerOn(15,-5)
         self.app.processEvents()
-        self.window.display_selector.setCurrentIndex(1)
+        self.window.display_selector.setCurrentIndex(self.window.display_selector.findData('political'))
         self.temporary=tempfile.TemporaryDirectory()
 
     def tearDown(self):
@@ -178,13 +178,15 @@ class PoliticalUITests(unittest.TestCase):
         self.assertEqual(items,{fid:tuple(id(i) for i in value) for fid,value in self.view.feature_items.items()})
 
     def test_source_province_pens_hidden_but_real_union_border_retained(self):
-        self.assertTrue(all(item.pen().style()==Qt.PenStyle.NoPen for values in self.view.feature_items.values() for item in values))
+        self.window.lod_selector.setCurrentIndex(1)  # LOD0 hides fine drawing independently of editing mode.
+        self.assertTrue(all(item.opacity()==0 for values in self.view.feature_items.values() for item in values))
         self.assertFalse(self.view.political.border_item.path().isEmpty())
         image=render_map(self.view,QRectF(-1,-11,32,12),960)
         # Same-country shared edge is plain fill; foreign shared edge is dark.
         self.assertEqual(image.pixelColor(330,300).name(),'#d66b61')
         self.assertLess(image.pixelColor(630,300).red(),100)
         self.view.set_display_mode('administrative')
+        self.window.lod_selector.setCurrentIndex(3)  # LOD2 restores all fine borders.
         self.assertTrue(all(item.pen().style()!=Qt.PenStyle.NoPen for values in self.view.feature_items.values() for item in values))
         self.assertFalse(self.view.political.border_item.isVisible())
 
@@ -198,7 +200,7 @@ class PoliticalUITests(unittest.TestCase):
             shape=overlay.engine.countries[placement.country_id]
             self.assertTrue(shape.geometry.contains(Point(placement.anchor.x(),-placement.anchor.y())))
             self.assertGreaterEqual(placement.font_size,9)
-            self.assertLessEqual(placement.font_size,26)
+            self.assertLessEqual(placement.font_size,56)
         self.assertFalse(large[0].pixel_box.intersects(large[1].pixel_box))
         visible=[item for item in overlay.label_items.values() if item.isVisible()]
         self.assertTrue(visible)
@@ -222,7 +224,7 @@ class PoliticalUITests(unittest.TestCase):
     def test_metadata_and_delete_update_labels_and_overlay(self):
         self.window._apply_edit(self.window.editor.update_country(self.a,name='新国家',color='#abcdef'))
         self.assertEqual(self.view.political.fill_items[self.a].brush().color().name(),'#abcdef')
-        self.assertTrue(any(name == '新国家' and 9 <= size <= 26 for name, size in self.view.political.text_paths))
+        self.assertTrue(any(name == '新国家' and 10 <= size <= 56 for name, size, compact in self.view.political.text_paths))
         self.window._apply_edit(self.window.editor.delete_country(self.a))
         self.assertNotIn(self.a,self.view.political.fill_items)
         self.assertNotIn(self.a,self.view.political.label_items)
@@ -256,7 +258,7 @@ class PoliticalUITests(unittest.TestCase):
         image=self.view.render_map_image(360,'world')
         self.assertEqual(image.pixelColor(190,85).name(),'#c3dce7')
         self.view.set_layer_visible('ADM1',True)
-        self.assertTrue(self.view.political.border_item.isVisible())
+        self.assertTrue(any(k.startswith('border:') and item.isVisible() for k,item in self.view.lod.items.items()) if self.view.lod.active() else self.view.political.border_item.isVisible())
         with self.assertRaises(ValueError): self.view.export_png(Path(self.temporary.name)/'bad.json',500,'world')
         self.assertEqual(encode_project(self.window.editor.project),data)
 

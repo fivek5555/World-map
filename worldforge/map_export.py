@@ -43,37 +43,53 @@ def render_map(view,source,width=2400):
     try:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setTransform(QTransform(scale,0,0,scale,-source.left()*scale,-source.top()*scale))
-        political=view.display_mode=='political'
+        detail = getattr(view, 'lod', None)
+        lod_active = bool(detail and detail.active())
+        if lod_active:
+            detail.sync()
+            detail.paint(painter)
+        political=view.political_appearance()
         references = getattr(view, 'references', None)
         for layer_id in ('ADM0','ADM1'):
             if layer_id == 'ADM1' and references:
                 references.paint(painter, 'below')
+            if lod_active and (layer_id != 'ADM1' or detail.level != 2): continue
             layer=view.layers.get(layer_id)
             if not layer or not layer.visible: continue
-            pen=QPen(Qt.PenStyle.NoPen) if political else QPen(QColor('#52675e'),0.55 if layer_id=='ADM1' else 0.7)
+            pen=QPen(Qt.PenStyle.NoPen) if political and not lod_active else QPen(QColor('#52675e'),0.55 if layer_id=='ADM1' else 0.7)
             pen.setCosmetic(True)
             painter.setPen(pen)
             for fid,items in layer.items.items():
                 color='#c9d4b4' if political and layer_id=='ADM0' else layer.style.fill_color(layer.features[fid])
-                painter.setPen(QPen(Qt.PenStyle.NoPen) if view.region_mode and fid in view.region_overlay.members else pen)
+                painter.setPen(QPen(Qt.PenStyle.NoPen) if view.region_mode and not lod_active and fid in view.region_overlay.members else pen)
                 painter.setBrush(QColor(color))
                 for item in items: painter.drawPath(item.path())
         overlay=view.political
+        if lod_active:
+            detail.paint(painter, countries=True)
+            detail.paint(painter, above=True)
         if political and overlay.active():
             overlay.sync()
             view.sync_regions()
             painter.setPen(Qt.PenStyle.NoPen)
-            for cid,path in overlay.paths.items():
+            for cid,path in ({} if lod_active else overlay.paths).items():
                 painter.setBrush(QColor(overlay.project.countries[cid].color))
                 painter.drawPath(path)
             painter.setPen(border_pen())
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawPath(overlay.border_item.path())
-            if view.region_mode:
+            if not lod_active: painter.drawPath(overlay.border_item.path())
+            if view.region_mode and not lod_active:
                 view.region_overlay.paint(painter)
             if references:
                 references.paint(painter, 'above')
-            placements=overlay.layout_labels(source,scale,width,height)
+        else:
+            if view.region_mode and not lod_active:
+                view.region_overlay.paint(painter)
+            if references:
+                references.paint(painter, 'above')
+        # Names follow the independent strategic scale policy in every map mode.
+        if overlay.labels_visible():
+            placements=overlay.layout_labels(source,scale,width,height,band=overlay.label_policy.band)
             painter.resetTransform()
             for placement in placements:
                 painter.save()
@@ -85,11 +101,6 @@ def render_map(view,source,width=2400):
                 painter.setBrush(QColor('#1c2c35'))
                 painter.drawPath(placement.path)
                 painter.restore()
-        else:
-            if view.region_mode:
-                view.region_overlay.paint(painter)
-            if references:
-                references.paint(painter, 'above')
     finally:
         painter.end()
     return image

@@ -13,6 +13,7 @@ from .political_geometry import PoliticalGeometryError
 from .political_view import PoliticalOverlay
 from .reference_view import ReferenceOverlay
 from .region_view import RegionOverlay
+from .lod import DetailController, FeatureItem
 
 WORLD_RECT = QRectF(-180, -90, 360, 180)
 
@@ -53,6 +54,7 @@ class MapView(QGraphicsView):
     layer_loaded = Signal(str)
     display_error = Signal(str)
     display_mode_changed = Signal(str)
+    lod_changed = Signal(int)
 
     def __init__(self, features: tuple[MapFeature, ...], style: FeatureStyle | None = None, parent=None):
         super().__init__(parent)
@@ -81,11 +83,12 @@ class MapView(QGraphicsView):
         self._space_down = False
         self.layers: dict[str, MapLayer] = {}
         self.feature_items: dict[str, list[QGraphicsPathItem]] = {}
-        self.display_mode = "administrative"
+        self.display_mode = "automatic"
         self.region_mode = False
         self.region_overlay = RegionOverlay(self)
         self.political = PoliticalOverlay(self)
         self.references = ReferenceOverlay(self)
+        self.lod = DetailController(self)
         self.set_features(features, style or BaseStyle())
 
     def edit_members(self, feature_id):
@@ -109,6 +112,8 @@ class MapView(QGraphicsView):
             self.region_mode = False
             self.region_overlay.sync()
             self.display_error.emit('地区合并失败，已退出地区模式：'+str(exc))
+        if hasattr(self, 'lod'):
+            self.lod.sync()
 
     def set_features(self, features: tuple[MapFeature, ...], style: FeatureStyle):
         """Compatibility entry point: replace ADM0 only, retain other layers."""
@@ -174,7 +179,10 @@ class MapView(QGraphicsView):
         items = []
         for polygon in feature.polygons:
             color = "#c9d4b4" if self.display_mode == "political" and layer_id == "ADM0" else layer.style.fill_color(feature)
-            item = self.scene().addPath(polygon_path(polygon), pen, QColor(color))
+            item = FeatureItem(polygon_path(polygon), self, feature.feature_id)
+            item.setPen(pen)
+            item.setBrush(QColor(color))
+            self.scene().addItem(item)
             item.setData(0, feature.feature_id)
             item.setData(1, layer_id)
             item.setZValue(10 if layer_id == "ADM1" else 0)
@@ -206,6 +214,8 @@ class MapView(QGraphicsView):
         layer = self.layers.get("ADM1")
         if not layer or not layer.visible or not layer.ready:
             return None
+        if self.lod.active() and hasattr(self.lod, 'hit_index'):
+            return self.lod.feature_at(position)
         candidates = set()
         for item in self.scene().items(position, Qt.ItemSelectionMode.IntersectsItemBoundingRect):
             if item.data(1) == "ADM1" and item.isVisible() and item.path().contains(item.mapFromScene(position)):
@@ -275,7 +285,7 @@ class MapView(QGraphicsView):
 
     def sync_politics(self):
         layer = self.layers.get("ADM1")
-        if self.display_mode == "political" and layer and layer.ready:
+        if layer and layer.ready:
             try:
                 self.political.sync()
             except PoliticalGeometryError as exc:
@@ -283,8 +293,13 @@ class MapView(QGraphicsView):
                 self.set_display_mode("administrative")
                 self.display_error.emit(str(exc))
 
+    def political_appearance(self):
+        """Display preference only; never changes the active editing unit/tool."""
+        return self.display_mode == "political" or (self.display_mode == "automatic"
+                and self.lod.active() and self.lod.level == 0)
+
     def set_display_mode(self, mode):
-        if mode not in {"administrative", "political"}:
+        if mode not in {"automatic", "administrative", "political"}:
             raise ValueError("Unknown map display mode")
         # A display change commits an in-flight gesture instead of losing it.
         self.finish_stroke()
@@ -304,6 +319,7 @@ class MapView(QGraphicsView):
         self.sync_politics()
         self.political.set_visibility()
         self.sync_regions()
+        self.lod.scale_changed()
         self.display_mode_changed.emit(self.display_mode)
         return self.display_mode == mode
 
@@ -326,16 +342,25 @@ class MapView(QGraphicsView):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, "political"):
+            self.lod.scale_changed()
             self.political.update_labels()
 
     def scrollContentsBy(self, dx, dy):
         super().scrollContentsBy(dx, dy)
         if hasattr(self, "political"):
-            self.political.update_labels()
+            self.lod.scale_changed()
+            self.political.update_labels(defer=True)
 
     def scale(self, sx, sy):
         super().scale(sx, sy)
         if hasattr(self, "political"):
+            self.lod.scale_changed()
+            self.political.update_labels()
+
+    def fitInView(self, *args):
+        super().fitInView(*args)
+        if hasattr(self, "lod"):
+            self.lod.scale_changed()
             self.political.update_labels()
 
     def set_tool(self, tool):
@@ -477,6 +502,7 @@ class MapView(QGraphicsView):
         self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
         self._zoom = 1.0
         self.political.update_labels()
+        self.lod.scale_changed()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -490,6 +516,7 @@ class MapView(QGraphicsView):
         if not delta:
             event.ignore()
             return
+        self._wheel_updating = True
         target = max(0.5, min(40.0, self._zoom * 1.2 ** (max(-1200, min(1200, delta)) / 120)))
         position = event.position().toPoint()
         before = self.mapToScene(position)
@@ -498,5 +525,7 @@ class MapView(QGraphicsView):
         offset = after - before
         self.translate(offset.x(), offset.y())
         self._zoom = target
-        self.political.update_labels()
+        self._wheel_updating = False
+        self.political.update_labels(defer=True)
+        self.lod.scale_changed()
         event.accept()

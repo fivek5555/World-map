@@ -1,0 +1,105 @@
+"""Cached, display-only country label routes derived from owned polygon geometry."""
+from dataclasses import dataclass
+from math import atan2, cos, degrees, hypot, pi, sin, sqrt
+
+from shapely import prepare
+from shapely.geometry import LineString, Point
+
+
+@dataclass(frozen=True)
+class TerritoryRoute:
+    center: tuple[float, float]
+    axis: tuple[float, float]
+    span: float
+    stations: tuple[tuple[float, float], ...]  # projected distance, perpendicular offset
+    curved: bool
+
+    def point(self, along, *, curve=False, shift=0.0):
+        stations = self.stations
+        if curve and len(stations) >= 2:
+            for index in range(len(stations)-1):
+                a,b = stations[index:index+2]
+                if along <= b[0] or index == len(stations)-2:
+                    fraction = max(0.0,min(1.0,(along-a[0])/(b[0]-a[0])))
+                    offset = a[1]*(1-fraction)+b[1]*fraction
+                    slope = (b[1]-a[1])/(b[0]-a[0])
+                    break
+        else:
+            offset=stations[len(stations)//2][1]
+            slope=0.0
+        u,v=self.axis
+        return ((self.center[0]+u*along-v*(offset+shift),
+                 self.center[1]+v*along+u*(offset+shift)),
+                degrees(atan2(-v-u*slope,u-v*slope)))
+
+
+def _lines(geometry):
+    if geometry.geom_type=='LineString':
+        return (geometry,) if geometry.length else ()
+    if hasattr(geometry,'geoms'):
+        return tuple(line for child in geometry.geoms for line in _lines(child))
+    return ()
+
+
+def analyze_component(polygon):
+    """Area-sampled PCA plus interior cross sections; never edits source geometry."""
+    left,bottom,right,top=polygon.bounds
+    width,height=right-left,top-bottom
+    prepare(polygon)
+    samples=[]
+    for row in range(17):
+        y=bottom+height*(row+.5)/17
+        for column in range(23):
+            x=left+width*(column+.5)/23
+            if polygon.contains(Point(x,y)): samples.append((x,y))
+    if len(samples)>=8:
+        x=sum(p[0] for p in samples)/len(samples)
+        y=sum(p[1] for p in samples)/len(samples)
+        xx=sum((p[0]-x)**2 for p in samples)/len(samples)
+        yy=sum((p[1]-y)**2 for p in samples)/len(samples)
+        xy=sum((p[0]-x)*(p[1]-y) for p in samples)/len(samples)
+        angle=atan2(2*xy,xx-yy)/2 if abs(xx-yy)+abs(xy)>1e-10 else 0.0
+        if max(xx,yy)<1.3*min(xx,yy): angle=0.0
+    else:
+        # A thin shape can fall between grid samples; its rotated rectangle
+        # provides a stable direction without relying on dense coastline vertices.
+        corners=list(polygon.minimum_rotated_rectangle.exterior.coords)
+        edges=[(hypot(corners[i+1][0]-corners[i][0],corners[i+1][1]-corners[i][1]),i)
+               for i in range(4)]
+        _,index=max(edges)
+        angle=atan2(corners[index+1][1]-corners[index][1],
+                    corners[index+1][0]-corners[index][0])
+        x,y=polygon.representative_point().coords[0]
+    u,v=cos(angle),sin(angle)
+    if u<0 or abs(u)<1e-6 and v<0: u,v=-u,-v
+    # Actual exterior projections exclude bounding-box corners not in the land.
+    coords=list(polygon.exterior.coords)
+    step=max(1,len(coords)//3000)
+    projected=[(px-x)*u+(py-y)*v for px,py in coords[::step]]
+    first,last=min(projected),max(projected)
+    span=last-first
+    if span<=0: return None
+    reach=max(width,height)*3+1
+    sections=[]
+    for fraction in (.15,.25,.35,.45,.55,.65,.75,.85):
+        along=first+span*fraction
+        px,py=x+u*along,y+v*along
+        section=polygon.intersection(LineString(((px-v*reach,py+u*reach),
+                                                 (px+v*reach,py-u*reach))))
+        segments=_lines(section)
+        if not segments: continue
+        best=max(segments,key=lambda segment:segment.length)
+        midpoint=best.interpolate(.5,normalized=True)
+        offset=(midpoint.x-px)*(-v)+(midpoint.y-py)*u
+        sections.append((along,offset))
+    if len(sections)<3: return None
+    # Three-point smoothing prevents sharp single-section kinks. Final glyph
+    # footprints are validated against the original polygon before display.
+    smooth=[]
+    for index,(along,offset) in enumerate(sections):
+        if 0<index<len(sections)-1:
+            offset=(sections[index-1][1]+2*offset+sections[index+1][1])/4
+        smooth.append((along,offset))
+    offsets=[value for _,value in smooth]
+    curved=max(offsets)-min(offsets)>span*.025
+    return TerritoryRoute((x,y),(u,v),span,tuple(smooth),curved)

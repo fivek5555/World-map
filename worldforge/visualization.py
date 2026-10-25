@@ -36,6 +36,7 @@ class VisualizationMixin:
         toolbar.setMovable(False)
         toolbar.addWidget(QLabel('显示：'))
         self.display_selector=QComboBox()
+        self.display_selector.addItem('自动地图显示','automatic')
         self.display_selector.addItem('行政区地图','administrative')
         self.display_selector.addItem('政治地图','political')
         self.display_selector.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -58,7 +59,7 @@ class VisualizationMixin:
 
     def _display_error(self,message):
         self.display_selector.blockSignals(True)
-        self.display_selector.setCurrentIndex(0)
+        self.display_selector.setCurrentIndex(self.display_selector.findData('administrative'))
         self.display_selector.blockSignals(False)
         self.statusBar().showMessage(message+'；已切回行政区地图')
         if not getattr(self,'smoke_test',False):

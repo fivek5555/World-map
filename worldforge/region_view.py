@@ -3,6 +3,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPen
 from shapely import union_all
 from .political_geometry import PoliticalGeometry
+from .lod import RegionItem
 from .political_view import geometry_path
 
 
@@ -41,7 +42,8 @@ class RegionOverlay:
                 geometry = union_all([self.engine.feature_geometry(fid) for fid in sorted(members)])
                 self.cache[key] = (members, geometry_path(geometry), geometry)
             if key not in self.items:
-                item = view.scene().addPath(self.cache[key][1])
+                item = RegionItem(self.cache[key][1], view)
+                view.scene().addItem(item)
                 item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
                 item.setAcceptHoverEvents(False)
                 item.setData(1, 'REGION')
@@ -59,7 +61,7 @@ class RegionOverlay:
             item.setZValue(21 if selected else 12)
             item.setVisible(True)
         self._restore_pens(layer, previous-set(self.members))
-        if view.display_mode == 'political':
+        if view.display_mode == 'political' and not view.lod.enabled:
             geometry = union_all([self.cache[key][2] for key in project.regions])
             view.political.border_item.setPath(geometry_path(view.political.engine.boundary.difference(geometry)))
         for fid in self.members:
