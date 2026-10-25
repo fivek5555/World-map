@@ -8,6 +8,19 @@ class CountryLabelPolicy:
 
     def __init__(self):
         self.band = 'world'
+        self.mode = 'automatic'
+
+    def set_mode(self, mode):
+        if mode not in {'automatic', 'always', 'hidden'}:
+            raise ValueError('Unknown country label mode')
+        self.mode = mode
+
+    def visible_band(self):
+        if self.mode == 'hidden' or self.mode == 'automatic' and self.band == 'close':
+            return None
+        # At close range the manual override keeps a readable strategic label
+        # without changing the independent scale hysteresis state.
+        return 'strategy' if self.band == 'close' else self.band
 
     def update(self, scale):
         if self.band == 'close':

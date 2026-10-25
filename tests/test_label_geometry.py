@@ -92,3 +92,25 @@ class RouteLayoutTests(unittest.TestCase):
         donut=box(-30,-12,30,12).difference(box(-4,-5,4,5))
         placement,land=self.layout([donut],'环海联邦',QRectF(-40,-25,80,50),10)
         self.assertTrue(all(land.covers(Point(x,y)) for x,y in placement.glyph_centers))
+
+    def test_neighboring_nations_fit_without_label_overlap_or_border_crossing(self):
+        regions=[box(-30,-8,0,8),box(0,-8,30,8)]
+        features=[feature(str(i),part) for i,part in enumerate(regions)]
+        engine=PoliticalGeometry({f.feature_id:f for f in features})
+        editor=Editor(Project(),[f.feature_id for f in features])
+        ids=[]
+        for index,name in enumerate(('西方联邦','东方王国')):
+            cid,_=editor.create_country(name,'#8899aa')
+            editor.assign(str(index),cid)
+            ids.append(cid)
+        overlay=self.view.political
+        overlay.engine=engine
+        overlay.project=editor.project
+        engine.sync(editor.project)
+        placements=overlay.layout_labels(QRectF(-40,-15,80,30),10,800,300,band='strategy')
+        self.assertEqual({placement.country_id for placement in placements},set(ids))
+        self.assertFalse(placements[0].pixel_box.intersects(placements[1].pixel_box))
+        for placement in placements:
+            land=engine.countries[placement.country_id].geometry
+            self.assertTrue(placement.glyph_centers)
+            self.assertTrue(all(land.covers(Point(x,y)) for x,y in placement.glyph_centers))

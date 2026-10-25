@@ -44,6 +44,15 @@ class VisualizationMixin:
         self.display_selector.currentIndexChanged.connect(self._display_changed)
         self.map_view.display_error.connect(self._display_error)
         self.map_view.display_mode_changed.connect(self._sync_display_selector)
+        toolbar.addWidget(QLabel('国名：'))
+        self.label_selector=QComboBox()
+        self.label_selector.addItem('自动显示','automatic')
+        self.label_selector.addItem('始终显示','always')
+        self.label_selector.addItem('隐藏国名','hidden')
+        self.label_selector.setToolTip('独立于边界 LOD；始终显示在近景也尝试放置国名。')
+        self.label_selector.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        toolbar.addWidget(self.label_selector)
+        self.label_selector.currentIndexChanged.connect(self._label_mode_changed)
         menu=self.menuBar().addMenu('导出')
         self.export_action=QAction('导出地图 PNG…',self)
         self.export_action.triggered.connect(self._export_dialog)
@@ -51,6 +60,9 @@ class VisualizationMixin:
 
     def _display_changed(self):
         self.map_view.set_display_mode(self.display_selector.currentData())
+
+    def _label_mode_changed(self):
+        self.map_view.political.set_label_mode(self.label_selector.currentData())
 
     def _sync_display_selector(self,mode):
         self.display_selector.blockSignals(True)

@@ -1,3 +1,3 @@
-"""WorldForge v0.8.2: historical geography and georeferenced image references."""
+"""WorldForge v0.8.3: historical geography and political map labels."""
 
-__version__ = "0.8.2"
+__version__ = "0.8.3"

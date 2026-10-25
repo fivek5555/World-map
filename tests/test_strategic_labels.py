@@ -19,6 +19,20 @@ class PolicyTests(unittest.TestCase):
                            (52.01,'close'),(52,'strategy'),(17.28,'strategy')]:
             self.assertEqual(p.update(scale),band)
 
+    def test_manual_display_modes_keep_scale_policy_independent(self):
+        p=CountryLabelPolicy()
+        p.update(80)
+        self.assertIsNone(p.visible_band())
+        p.set_mode('always')
+        self.assertEqual(p.visible_band(),'strategy')
+        p.set_mode('hidden')
+        self.assertIsNone(p.visible_band())
+        p.set_mode('automatic')
+        self.assertIsNone(p.visible_band())
+        p.update(50)
+        self.assertEqual(p.visible_band(),'strategy')
+        with self.assertRaises(ValueError): p.set_mode('invalid')
+
 class StrategicLabelTests(unittest.TestCase):
     setUpClass=classmethod(fixtures.RegionModeTests.setUpClass.__func__)
     setUp=fixtures.RegionModeTests.setUp
@@ -79,6 +93,29 @@ class StrategicLabelTests(unittest.TestCase):
         with patch.object(overlay,'layout_labels',wraps=overlay.layout_labels) as labels:
             render_map(self.view,source,1200)
             self.assertFalse(labels.called)
+        self.assertFalse(self.visible(cid))
+
+    def test_toolbar_mode_overrides_close_and_png_without_lod_change(self):
+        cid=self.country()
+        self.view.set_display_mode('administrative')
+        self.view.lod.policy.manual=2
+        self.scale_to(80)
+        self.assertFalse(self.visible(cid))
+        self.window.label_selector.setCurrentIndex(
+            self.window.label_selector.findData('always'))
+        self.assertEqual(self.view.lod.level,2)
+        self.assertEqual(self.view.political.label_policy.band,'close')
+        self.assertTrue(self.view.political.labels_visible())
+        self.assertTrue(self.visible(cid))
+        source=QRectF(-2,-10,20,14)
+        shown=render_map(self.view,source,600)
+        self.window.label_selector.setCurrentIndex(
+            self.window.label_selector.findData('hidden'))
+        self.assertFalse(self.visible(cid))
+        self.assertFalse(self.view.political.labels_visible())
+        self.assertNotEqual(shown,render_map(self.view,source,600))
+        self.window.label_selector.setCurrentIndex(
+            self.window.label_selector.findData('automatic'))
         self.assertFalse(self.visible(cid))
 
     def test_resize_rename_project_switch_and_pending_timer(self):

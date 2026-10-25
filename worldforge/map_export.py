@@ -89,7 +89,8 @@ def render_map(view,source,width=2400):
                 references.paint(painter, 'above')
         # Names follow the independent strategic scale policy in every map mode.
         if overlay.labels_visible():
-            placements=overlay.layout_labels(source,scale,width,height,band=overlay.label_policy.band)
+            placements=overlay.layout_labels(source,scale,width,height,
+                                             band=overlay.label_policy.visible_band())
             painter.resetTransform()
             for placement in placements:
                 painter.save()

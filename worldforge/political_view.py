@@ -114,7 +114,9 @@ class PoliticalOverlay:
 
     def reset(self,features):
         self.label_timer.stop()
+        mode=self.label_policy.mode
         self.label_policy=CountryLabelPolicy()
+        self.label_policy.set_mode(mode)
         self._foreign_key=None
         self.foreign_tree=None
         for item in (*self.fill_items.values(),*self.label_items.values()):
@@ -271,11 +273,15 @@ class PoliticalOverlay:
             base=sum(advances)
             available=route.span*scale*.76
             if base>available: continue
-            for spacing in (.55,.35,.18,1.15,.85):
-                gap=min(size*spacing,max(size*.08,(available-base)/(len(glyphs)-1)))
-                length=base+gap*(len(glyphs)-1)
-                if length>available+1: continue
-                for curved in (True,False) if route.curved else (False,):
+            # Prefer a gentle bend when the center route supports one. For a
+            # straight fallback, try wider spacing first so names can span a
+            # long, continuous mainland without increasing glyph rotation.
+            for curved in (True,False) if route.curved else (False,):
+                spacings=(.55,.35,.18,.85,1.15) if curved else (1.15,.85,.55,.35,.18)
+                for spacing in spacings:
+                    gap=min(size*spacing,max(size*.08,(available-base)/(len(glyphs)-1)))
+                    length=base+gap*(len(glyphs)-1)
+                    if length>available+1: continue
                     for along_shift in (0.0,route.span*.08,-route.span*.08,
                                         route.span*.16,-route.span*.16):
                         for side_shift in (0.0,-route.span*.035,route.span*.035):
@@ -440,8 +446,14 @@ class PoliticalOverlay:
     def labels_visible(self):
         layer=self.view.layers.get('ADM1')
         transform=self.view.viewportTransform()
-        band=self.label_policy.update(hypot(transform.m11(),transform.m12()))
-        return bool(layer and layer.ready and layer.visible and self.project is not None and band!='close')
+        self.label_policy.update(hypot(transform.m11(),transform.m12()))
+        return bool(layer and layer.ready and layer.visible and self.project is not None
+                    and self.label_policy.visible_band() is not None)
+
+    def set_label_mode(self,mode):
+        self.label_policy.set_mode(mode)
+        self._label_signature=None
+        self.update_labels()
 
     def update_labels(self, *, defer=False):
         if getattr(self.view, '_wheel_updating', False): return
@@ -462,7 +474,8 @@ class PoliticalOverlay:
             self._label_signature = None
             for item in self.label_items.values(): item.setVisible(False)
             return
-        signature = (self.label_policy.band,tuple(self.view.transform().__getattribute__(f'm{i}{j}')() for i in range(1,4) for j in range(1,4)),
+        band=self.label_policy.visible_band()
+        signature = (band,tuple(self.view.transform().__getattribute__(f'm{i}{j}')() for i in range(1,4) for j in range(1,4)),
                      self.view.horizontalScrollBar().value(),self.view.verticalScrollBar().value(),
                      self.view.viewport().width(),self.view.viewport().height(),
                      tuple((cid,c.name) for cid,c in self.project.countries.items()),
@@ -471,7 +484,7 @@ class PoliticalOverlay:
         self._label_signature = signature
         source=self.view.mapToScene(self.view.viewport().rect()).boundingRect()
         scale=self.view.transform().m11()
-        placements=self.layout_labels(source,scale,self.view.viewport().width(),self.view.viewport().height(),band=self.label_policy.band)
+        placements=self.layout_labels(source,scale,self.view.viewport().width(),self.view.viewport().height(),band=band)
         for item in self.label_items.values(): item.setVisible(False)
         for placement in placements:
             item=self.label_items.get(placement.country_id)
