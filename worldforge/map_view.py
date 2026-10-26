@@ -7,11 +7,15 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QWheelEvent
 from PySide6.QtWidgets import QApplication, QGraphicsPathItem, QGraphicsScene, QGraphicsView
 
+from shapely import STRtree
+from shapely.geometry import box, Point
+
 from .models import FeatureStyle, MapFeature, Polygon
 from .projection import project
 from .political_geometry import PoliticalGeometryError
 from .political_view import PoliticalOverlay
 from .reference_view import ReferenceOverlay
+from .context_layers import ContextLayers
 from .region_view import RegionOverlay
 from .lod import DetailController, FeatureItem
 
@@ -41,11 +45,14 @@ class MapLayer:
     visible: bool = True
     items: dict[str, list[QGraphicsPathItem]] = field(default_factory=dict)
     ready: bool = False
+    hit_items: tuple = ()
+    hit_index: object = None
 
 
 class MapView(QGraphicsView):
     selection_changed = Signal(object)
     feature_clicked = Signal(object)
+    pointer_moved = Signal(object)
     stroke_started = Signal(str)
     stroke_feature = Signal(object)
     stroke_ended = Signal()
@@ -59,6 +66,7 @@ class MapView(QGraphicsView):
     def __init__(self, features: tuple[MapFeature, ...], style: FeatureStyle | None = None, parent=None):
         super().__init__(parent)
         self.setScene(QGraphicsScene(self))
+        self.setMouseTracking(True)
         self.scene().setItemIndexMethod(QGraphicsScene.ItemIndexMethod.BspTreeIndex)
         self.setSceneRect(WORLD_RECT.adjusted(-12, -8, 12, 8))
         self.setBackgroundBrush(QColor("#c3dce7"))
@@ -88,6 +96,7 @@ class MapView(QGraphicsView):
         self.region_overlay = RegionOverlay(self)
         self.political = PoliticalOverlay(self)
         self.references = ReferenceOverlay(self)
+        self.context = ContextLayers(self)
         self.lod = DetailController(self)
         self.set_features(features, style or BaseStyle())
 
@@ -216,13 +225,22 @@ class MapView(QGraphicsView):
         layer = self.layers.get("ADM1")
         if not layer or not layer.visible or not layer.ready:
             return None
-        if self.lod.active() and hasattr(self.lod, 'hit_index'):
-            return self.lod.feature_at(position)
+        self.ensure_hit_index(layer)
         candidates = set()
-        for item in self.scene().items(position, Qt.ItemSelectionMode.IntersectsItemBoundingRect):
-            if item.data(1) == "ADM1" and item.isVisible() and item.path().contains(item.mapFromScene(position)):
+        for index in layer.hit_index.query(Point(position.x(), position.y())):
+            item = layer.hit_items[int(index)]
+            # Exact geographic fill only: ignore pen width, opacity, paint LOD and
+            # passive items. OddEven paths preserve holes and multipart pieces.
+            if item.path().contains(item.mapFromScene(position)):
                 candidates.add(item.data(0))
         return layer.features[min(candidates)] if candidates else None
+
+    def ensure_hit_index(self, layer=None):
+        layer = layer or self.layers.get('ADM1')
+        if layer is not None and layer.ready and layer.hit_index is None:
+            layer.hit_items = tuple(item for items in layer.items.values() for item in items)
+            rects = [item.path().boundingRect() for item in layer.hit_items]
+            layer.hit_index = STRtree([box(r.left(), r.top(), r.right(), r.bottom()) for r in rects])
 
     def select_feature(self, feature_id: str | None):
         self.set_selection(self.edit_members(feature_id) if feature_id else set(), feature_id)
@@ -435,6 +453,7 @@ class MapView(QGraphicsView):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
+        self.pointer_moved.emit(self.mapToScene(event.position().toPoint()))
         if self._pan_position is not None:
             position = event.position().toPoint()
             delta = position - self._pan_position
@@ -469,12 +488,17 @@ class MapView(QGraphicsView):
         super().mouseReleaseEvent(event)
         if click:
             feature = self.feature_at(self.mapToScene(event.position().toPoint()))
-            if self.tool == "select" and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-                if feature:
+            modifiers = event.modifiers()
+            extending = modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+            if extending and feature:
+                if modifiers & Qt.KeyboardModifier.ControlModifier:
                     self.toggle_feature(feature.feature_id)
-            else:
+                else:
+                    self.set_selection(self.selected_ids | self.edit_members(feature.feature_id), feature.feature_id)
+            elif not extending:
                 self.select_feature(feature.feature_id if feature else None)
-            if feature:
+            # Modified clicks only change selection, never invoke region painting.
+            if feature and not extending:
                 self.feature_clicked.emit(feature)
 
     def keyPressEvent(self, event):

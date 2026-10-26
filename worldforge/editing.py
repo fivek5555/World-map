@@ -72,13 +72,13 @@ class EditingMixin(VisualizationMixin):
             action.setEnabled(ready and not self.editor.stroke_active)
         self.export_action.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
         self.display_selector.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
-        title="WorldForge v0.8.4"
+        title="WorldForge v0.9.0"
         if hasattr(self.editor.project.dataset, 'name'):
             title += f" — {self.editor.project.dataset.name}"
         workspace = getattr(self, 'geographies', {}).get(getattr(self, 'active_geography', None))
         if workspace and workspace.dataset:
             meta = workspace.dataset.metadata
-            title = f'WorldForge v0.8.4 — {meta.display_name} · {meta.year} [{meta.geographic_scope}]'
+            title = f'WorldForge v0.9.0 — {meta.display_name} · {meta.year} [{meta.geographic_scope}]'
         if self.project_path:
             title+=f" — {self.project_path.name}"
         if self.editor.dirty:
@@ -215,7 +215,8 @@ class EditingMixin(VisualizationMixin):
         self.map_view.finish_stroke()
         if not self._is_editor_ready() or not self._confirm_unsaved():
             return False
-        editor=Editor(Project(self.editor.project.dataset, geography_metadata=self.editor.project.geography_metadata),self.editor.feature_ids)
+        editor=Editor(Project(self.editor.project.dataset, geography_metadata=self.editor.project.geography_metadata,
+                              custom_features=self.editor.project.custom_features),self.editor.feature_ids)
         self.project_path=None
         self._file_token=None
         self._replace_editor(editor)
@@ -242,6 +243,9 @@ class EditingMixin(VisualizationMixin):
             path=Path(name)
         path=Path(path).resolve()
         try:
+            preview,_=read_project(path,None,None)
+            if preview.custom_features is not None:
+                return self.open_custom_project(path)
             project,token=read_project(path,self.editor.project.dataset,self.editor.feature_ids)
             project=self._bind_project_geography(project)
         except ProjectError as exc:

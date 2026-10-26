@@ -1,4 +1,6 @@
-# WorldForge v0.8.4
+# WorldForge v0.9.0
+
+新增[历史地图半自动边界提取](docs/HISTORICAL_EXTRACTION_v0.9.0.md)：从已配准参考图选择种子、调整颜色与连通参数、预览并人工确认，生成独立用户历史地块。支持国家划归、Region、撤销重做及内嵌矢量存档；提取图层不自动成为正式历史GIS数据。
 
 新增[性能与稳定性报告](docs/PERFORMANCE_v0.8.4.md)：复用空间索引加速视口 PNG 导出、限制标签缓存增长、释放旧数据集派生对象，保留原始地图精度与抗锯齿。
 
@@ -25,7 +27,7 @@ cd E:\Codex\2026-10-21\worldforge-v0-1-python-3-12
 .\.venv\Scripts\python.exe main.py
 ```
 
-窗口标题为 WorldForge v0.8.4。若旧版窗口仍在使用，请先在旧窗口保存项目；不要用旧程序覆盖包含参考图片图层的新存档。
+窗口标题为 WorldForge v0.9.0。若旧版窗口仍在使用，请先在旧窗口保存项目；不要用旧程序覆盖包含参考图片或内嵌历史地块的新存档。
 
 本机虚拟环境是 Python 3.12.14 / PySide6 6.12.0 / Shapely 2.2.0 / pyproj 3.8.0 / pyshp 3.1.6。默认系统 Python 为3.10，不能直接用它运行本项目。新机器安装3.12+后：
 
@@ -92,7 +94,7 @@ py -3.12 -m venv .venv
 
 项目菜单：新建Ctrl+N、打开Ctrl+O、保存Ctrl+S、另存为Ctrl+Shift+S。未保存编辑显示星号，关闭、新建或打开前提供保存/放弃/取消。
 
-项目继续使用 WorldForgeProject JSON。旧 v0.3–v0.5 的 schema 1、v0.6 的 schema 2、v0.6.1 的 schema 3 均可读取；含地区分组的项目使用 schema 5（保留全部图片参考信息）；不含地区、但含图片参考层的项目仍使用 schema 4，记录图片路径、SHA256、尺寸、年份、控制点、仿射参数、透明度及显示状态。原有地理数据依赖、国家UUID、归属和保护措施继续保留。工具、多选状态和会话撤销栈不写入存档。不复制地图坐标或原图，不修改原始 GeoJSON。
+项目继续使用 WorldForgeProject JSON。旧 v0.3–v0.5 的 schema 1、v0.6 的 schema 2、v0.6.1 的 schema 3 均可读取。用户提取图层使用 schema 6，内嵌地块矢量、ID与来源；其余含地区分组的项目使用 schema 5（保留全部图片参考信息），不含地区但含图片参考层的项目仍使用 schema 4，记录图片路径、SHA256、尺寸、年份、控制点、仿射参数、透明度及显示状态。原有地理数据依赖、国家UUID、归属和保护措施继续保留。工具、多选状态和会话撤销栈不写入存档。普通项目继续引用外部GIS数据，不修改原始GeoJSON；所有项目均不复制参考原图。
 
 保留既有保护：
 
@@ -113,7 +115,10 @@ worldforge/
   models.py                    无Qt地理模型及数据源/样式协议
   loader.py / projection.py    GeoJSON校验、稳定ID、等距圆柱投影
   project.py                   无Qt国家、独占归属、命令组和笔划事务
-  storage.py                   无Qt JSON校验、安全保存及schema 1至4兼容
+  storage.py                   无Qt JSON校验、安全保存及schema 1至6兼容
+  boundary_extraction.py       无Qt颜色连通识别、轮廓矢量化与坐标转换
+  custom_geography.py          用户提取地块、来源、稳定ID及版本指纹
+  extraction_ui.py             候选预览、人工确认和独立历史工作区
   map_view.py                  图层、命中、四工具、多选、高亮和导航
   country_panel.py             工具状态、选择计数、批量按钮、国家管理
   editing.py                   事务/命令与UI、文件菜单的适配
@@ -184,3 +189,9 @@ v0.5 阶段曾通过73项政治地图与编辑回归。本版继续运行这些�
 5. 恢复个人项目 JSON 和所需备份，先启动地图检查图层，再打开项目。数据集依赖缺失或校验不一致时保留原存档，补齐匹配数据，不把旧归属自动转换到其他数据集。
 
 恢复后可运行 `.\.venv\Scripts\python.exe main.py --smoke-test` 检查现代地图；普鲁士子层可使用 `.\.venv\Scripts\python.exe main.py --historical-dataset histogis-1914-provinces --smoke-test` 单独检查。完整验证命令见上方“验证与文件保留”。
+
+历史提取后的图层可同时显示：在“地理图层显示”菜单或地理数据面板开关现代ADM1只读参考、用户历史矢量；参考图片保留独立开关和透明度。只有当前工作区可以编辑，历史矢量始终位于图片上方。详见 [历史提取指南](docs/HISTORICAL_EXTRACTION_v0.9.0.md#提取后的图层共存修复)。
+
+现代与历史只读矢量参考共享动态LOD；参考图片印刷线条不受矢量LOD控制。修复说明、性能数据与验收步骤见 [历史LOD修复](docs/HISTORICAL_LOD_FIX_v0.9.0.md)。
+
+[v0.9.0 最终验收记录](docs/ACCEPTANCE_v0.9.0.md)：233项回归、原生Windows多区域提取和LOD验收、准确度限制及复现方法。

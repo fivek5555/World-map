@@ -45,13 +45,29 @@ def render_map(view,source,width=2400):
         painter.setTransform(QTransform(scale,0,0,scale,-source.left()*scale,-source.top()*scale))
         detail = getattr(view, 'lod', None)
         lod_active = bool(detail and detail.active())
+        context = view.context
+        context.sync()
+        if context.custom_active:
+            base = view.layers.get('ADM0')
+            if base and base.visible and not lod_active:
+                painter.setPen(QPen(Qt.PenStyle.NoPen))
+                for fid, items in base.items.items():
+                    painter.setBrush(QColor(base.style.fill_color(base.features[fid])))
+                    for item in items:
+                        if source.intersects(item.boundingRect()): painter.drawPath(item.path())
+            context.paint(painter, 'modern', outlines=False, source=source)
+            if references:
+                references.paint(painter, 'below')
+                references.paint(painter, 'above')
+            context.paint(painter, 'modern', outlines=True, source=source)
         if lod_active:
             detail.sync()
             detail.paint(painter, source=source)
         political=view.political_appearance()
         references = getattr(view, 'references', None)
         for layer_id in ('ADM0','ADM1'):
-            if layer_id == 'ADM1' and references:
+            if context.custom_active and layer_id == 'ADM0': continue
+            if layer_id == 'ADM1' and references and not context.custom_active:
                 references.paint(painter, 'below')
             if lod_active and (layer_id != 'ADM1' or detail.level != 2): continue
             layer=view.layers.get(layer_id)
@@ -85,13 +101,15 @@ def render_map(view,source,width=2400):
             if not lod_active: painter.drawPath(overlay.border_item.path())
             if view.region_mode and not lod_active:
                 view.region_overlay.paint(painter)
-            if references:
+            if references and not context.custom_active:
                 references.paint(painter, 'above')
         else:
             if view.region_mode and not lod_active:
                 view.region_overlay.paint(painter)
-            if references:
+            if references and not context.custom_active:
                 references.paint(painter, 'above')
+        if not context.custom_active:
+            context.paint(painter, 'historical', source=source)
         # Names follow the independent strategic scale policy in every map mode.
         if overlay.labels_visible():
             placements=overlay.layout_labels(source,scale,width,height,

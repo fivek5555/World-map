@@ -48,6 +48,8 @@ class Project:
     reference_layers: list[ReferenceLayer] = field(default_factory=list)
 
     regions: dict[str, Region] = field(default_factory=dict)
+    custom_features: tuple | None = None
+    context_visibility: dict = field(default_factory=dict)
 
     def counts(self):
         return Counter(self.ownership.values())
@@ -57,6 +59,7 @@ class Project:
 class Change:
     feature_ids: frozenset[str] = frozenset()
     countries_changed: bool = False
+    geometry_changed: bool = False
 
 
 @dataclass(frozen=True)
@@ -167,6 +170,17 @@ class Editor:
             raise ValueError('参考图层 ID 重复')
         return self._execute(Command('references', '', tuple(self.project.reference_layers), layers))
 
+    def set_custom_features(self, features):
+        from .custom_geography import validate_custom_features
+        if self.project.custom_features is None:
+            raise ValueError('只能在独立用户历史图层修改地块')
+        features = tuple(features)
+        ids = validate_custom_features(features, self.project.dataset)
+        if not set(self.project.ownership).issubset(ids):
+            raise ValueError('请先清除待删除地块的归属')
+        validate_regions(self.project.regions.values(), self.project.dataset, ids)
+        return self._execute(Command('custom_features', '', self.project.custom_features, features))
+
     def update_country(self, country_id, *, name=None, color=None):
         self._ensure_idle()
         old = self.project.countries[country_id]
@@ -239,14 +253,24 @@ class Editor:
         if isinstance(command, CommandGroup):
             affected = set()
             countries_changed = False
+            geometry_changed = False
             for child in command.commands if forward else reversed(command.commands):
                 event = self._apply(child, forward)
                 affected.update(event.feature_ids)
                 countries_changed |= event.countries_changed
+                geometry_changed |= event.geometry_changed
             if command.restore_current:
                 self.project.current_country_id = command.current_after if forward else command.current_before
-            return Change(frozenset(affected), countries_changed)
+            return Change(frozenset(affected), countries_changed, geometry_changed)
         value = command.after if forward else command.before
+        if command.kind == 'custom_features':
+            from .custom_geography import custom_reference
+            previous = self.feature_ids
+            self.project.custom_features = tuple(value)
+            self.feature_ids = frozenset(f.feature_id for f in value)
+            ref = self.project.dataset
+            self.project.dataset = custom_reference(value, ref.dataset_id, ref.name, ref.year)
+            return Change(previous | self.feature_ids, False, True)
         if command.kind == 'region':
             if value is None:
                 self.project.regions.pop(command.key, None)

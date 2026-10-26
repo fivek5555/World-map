@@ -96,7 +96,8 @@ class ReferenceOverlay:
             item = self.items.get(key)
             if item is not None:
                 item.setOpacity(layer.opacity)
-                item.setZValue((15 if layer.stack == 'above' else 5) + index/1000)
+                item.setZValue(((-9 if layer.stack == 'above' else -10) if self.view.context.custom_active
+                                else (15 if layer.stack == 'above' else 5)) + index/1000)
                 item.setVisible(layer.visible and layer.transform is not None)
                 if layer.transform:
                     item.setTransform(reference_transform(layer))

@@ -3,7 +3,7 @@ from math import hypot
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsPathItem
-from shapely import union_all, STRtree, prepare
+from shapely import union_all, prepare
 from shapely.geometry import box, Point
 from .political_geometry import PoliticalGeometry
 from .political_view import geometry_path, border_pen
@@ -88,7 +88,7 @@ class DetailController:
         self.boundary_paths.clear()
         self.coast_cache.clear()
         self.grouped.clear()
-        self._hit_items.clear()
+        self._hit_items = []
         if hasattr(self, 'hit_index'): del self.hit_index
         self._boundary = self._coast_key = self._fine_key = None
         self._signature = self._selection = self._opacity_key = None
@@ -122,6 +122,7 @@ class DetailController:
         self.policy.update(hypot(transform.m11(), transform.m12()))
         if previous != self.level:
             self.sync()
+        self.view.context.sync()
         if hasattr(self.view, 'lod_changed'):
             self.view.lod_changed.emit(self.level)
 
@@ -134,6 +135,7 @@ class DetailController:
                         for item in items: item.setOpacity(1)
                 self._opacity_key = None
             for item in self.items.values(): item.setVisible(False)
+            self.view.context.sync()
             return
         view = self.view
         layer = view.layers['ADM1']
@@ -161,6 +163,11 @@ class DetailController:
                     self.region_cache[key] = previous
                 path.addPath(previous[1])
             for key in set(self.region_cache)-set(project.regions): self.region_cache.pop(key)
+            if project.custom_features is not None:
+                # User polygons are the historical regional units. Explicit
+                # Regions replace their internal member lines at LOD1.
+                for fid in sorted(set(layer.features)-self.grouped):
+                    path.addPath(geometry_path(engine.feature_geometry(fid).boundary))
             self.item('regions',13).setPath(path)
             pen = QPen(QColor('#657882'),.9); pen.setCosmetic(True)
             self.items['regions'].setPen(pen)
@@ -204,7 +211,7 @@ class DetailController:
                                 item.setBrush(Qt.BrushStyle.NoBrush)
         for cid in set(self.country_cache)-set(engine.countries): self.country_cache.pop(cid)
         base = view.layers.get('ADM0')
-        if not base or not base.visible or not base.features: base = layer
+        if self.view.context.custom_active or not base or not base.visible or not base.features: base = layer
         if self._coast_key is not base.features:
             self._coast_key = base.features
             cached = self.coast_cache.get(id(base.features))
@@ -221,9 +228,9 @@ class DetailController:
             item.setPen(pen)
         if self._fine_key is not layer.features:
             self._fine_key = layer.features
-            self._hit_items = [item for items in layer.items.values() for item in items]
-            self.hit_index = STRtree([box(item.boundingRect().left(),item.boundingRect().top(),
-                                         item.boundingRect().right(),item.boundingRect().bottom()) for item in self._hit_items])
+            view.ensure_hit_index(layer)
+            self._hit_items = layer.hit_items
+            self.hit_index = layer.hit_index
             # Source items provide viewport-cullable exact fine drawing at LOD2.
             self.item('fine',12).setPath(QPainterPath())
             self.items['fine'].setBrush(Qt.BrushStyle.NoBrush)
@@ -260,6 +267,7 @@ class DetailController:
         return groups.items()
 
     def visibility(self):
+        self.view.context.sync()
         active = self.active()
         layer = self.view.layers.get('ADM1')
         signature = (active, self.level, self.rebuilds, len(self.items), id(layer),

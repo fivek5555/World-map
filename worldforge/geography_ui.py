@@ -57,7 +57,7 @@ class GeographyMixin:
         self.layer_actions['ADM1'].toggled.connect(self.geography_visible.setChecked)
         layout.addWidget(self.geography_visible)
         note = QLabel('每个数据集为独立项目工作区，切换保留未保存修改及撤销记录。\n'
-                      '各工作区须分别保存。历史模式只编辑历史地块，现代 ADM0 仅为参考底图。')
+                      '各工作区须分别保存。历史模式只编辑历史地块，现代 ADM0/ADM1 可作为只读参考底图。')
         note.setWordWrap(True)
         note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(note)

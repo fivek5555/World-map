@@ -14,6 +14,8 @@ from .project import Country, DatasetRef, Project, valid_color, valid_name
 from .historical import HistoricalRef
 from .historical_registry import HistoricalMetadata, ALIASES
 from .georeferencing import ControlPoint, ReferenceLayer, validate_reference
+from .models import MapFeature
+from .custom_geography import custom_reference, validate_custom_features
 
 
 class ProjectError(ValueError):
@@ -39,7 +41,7 @@ def _pairs(pairs):
 
 def _validate_payload(payload, expected_dataset=None, feature_ids=None):
     fields = {"dataset", "countries", "ownership", "current_country_id"}
-    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers', 'regions'}:
+    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers', 'regions', 'custom_features', 'context_visibility'}:
         raise ProjectError("项目字段不完整或无法识别")
     metadata = payload["dataset"]
     if not isinstance(metadata, dict):
@@ -71,6 +73,25 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None):
         if any(not isinstance(v,str) or not v for v in metadata.values()) or metadata["layer"] != "ADM1" or not re.fullmatch(r"[0-9a-f]{64}",metadata["sha256"]):
             raise ProjectError("行政区数据版本信息无效")
         dataset = DatasetRef(**metadata)
+    custom_features = None
+    if 'custom_features' in payload:
+        raw_features = payload['custom_features']
+        try:
+            if not isinstance(raw_features, list) or len(raw_features) > 2000:
+                raise ValueError('用户历史地块列表无效')
+            parsed = []
+            for raw in raw_features:
+                if not isinstance(raw, dict) or set(raw) != set(MapFeature.__dataclass_fields__):
+                    raise ValueError('用户历史地块字段无效')
+                polygons = tuple(tuple(tuple(tuple(point) for point in ring) for ring in rings)
+                                 for rings in raw['polygons'])
+                parsed.append(MapFeature(**dict(raw, polygons=polygons)))
+            custom_features = tuple(parsed)
+            feature_ids = validate_custom_features(custom_features, dataset)
+            if custom_reference(custom_features, dataset.dataset_id, dataset.name, dataset.year) != dataset:
+                raise ValueError('内嵌地块与数据集SHA256或覆盖范围不一致')
+        except (ValueError, TypeError, AttributeError, IndexError) as exc:
+            raise ProjectError(f'用户历史地理数据无效：{exc}') from exc
     if expected_dataset is not None and dataset != expected_dataset:
         raise ProjectError("存档的行政区数据版本或SHA256与当前数据不一致；未加载存档")
     geography = None
@@ -145,7 +166,17 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None):
         validate_regions(regions, dataset, feature_ids)
     except (ValueError, TypeError, AttributeError) as exc:
         raise ProjectError(f'地区数据无效：{exc}') from exc
-    return Project(dataset,countries,dict(owners),current,geography,references,{r.region_id:r for r in regions})
+    if custom_features is not None and geography is None:
+        raise ProjectError('用户提取图层缺少来源和人工范围元数据')
+    if custom_features is not None and (geography.geographic_scope != 'user-extracted'
+            or geography.admin_level != 'user-polygons' or not geography.editable
+            or geography.status != 'experimental' or geography.parent_id is not None):
+        raise ProjectError('用户提取地块只能作为独立、非正式的局部历史图层')
+    visibility = payload.get('context_visibility', {})
+    if (not isinstance(visibility, dict) or set(visibility) - {'modern', 'historical'}
+            or any(type(value) is not bool for value in visibility.values())):
+        raise ProjectError('地理参考图层显示设置无效')
+    return Project(dataset,countries,dict(owners),current,geography,references,{r.region_id:r for r in regions},custom_features,dict(visibility))
 
 
 def encode_project(project):
@@ -153,6 +184,8 @@ def encode_project(project):
                "ownership":dict(project.ownership), "current_country_id":project.current_country_id}
     if project.geography_metadata is not None:
         payload['geography_metadata'] = asdict(project.geography_metadata)
+    if project.context_visibility:
+        payload['context_visibility'] = dict(project.context_visibility)
     if project.reference_layers:
         payload['reference_layers'] = [asdict(layer) for layer in project.reference_layers]
     if project.regions:
@@ -160,8 +193,10 @@ def encode_project(project):
         # asdict retains tuples; JSON's on-disk representation uses arrays.
         for raw in payload['regions']:
             raw['member_feature_ids'] = list(raw['member_feature_ids'])
+    if project.custom_features is not None:
+        payload['custom_features'] = [asdict(feature) for feature in project.custom_features]
     _validate_payload(payload)
-    envelope = {"format":"WorldForgeProject", "schema_version":5 if project.regions else 4 if project.reference_layers else (3 if project.geography_metadata else (2 if isinstance(project.dataset, HistoricalRef) else 1)), "payload":payload,
+    envelope = {"format":"WorldForgeProject", "schema_version":6 if project.custom_features is not None else 5 if project.regions else 4 if project.reference_layers else (3 if project.geography_metadata else (2 if isinstance(project.dataset, HistoricalRef) else 1)), "payload":payload,
                 "sha256":hashlib.sha256(_canonical(payload)).hexdigest()}
     return (json.dumps(envelope,ensure_ascii=False,indent=2,allow_nan=False)+"\n").encode("utf-8")
 
@@ -172,15 +207,17 @@ def decode_project(data, expected_dataset=None, feature_ids=None):
                               parse_constant=lambda value: (_ for _ in ()).throw(ProjectError("非法JSON数值")))
         if not isinstance(envelope,dict) or set(envelope) != {"format","schema_version","payload","sha256"}:
             raise ProjectError("不是完整的WorldForge项目文件")
-        if envelope["format"] != "WorldForgeProject" or type(envelope["schema_version"]) is not int or envelope["schema_version"] not in {1, 2, 3, 4, 5}:
+        if envelope["format"] != "WorldForgeProject" or type(envelope["schema_version"]) is not int or envelope["schema_version"] not in {1, 2, 3, 4, 5, 6}:
             raise ProjectError("不支持的项目格式或版本")
-        if envelope['schema_version'] not in {4, 5} and (envelope['schema_version'] in {2, 3}) != ('dataset_id' in envelope.get('payload', {}).get('dataset', {})):
+        if (envelope['schema_version'] == 6) != ('custom_features' in envelope.get('payload', {})):
+            raise ProjectError('存档版本与内嵌用户历史地块不一致')
+        if envelope['schema_version'] not in {4, 5, 6} and (envelope['schema_version'] in {2, 3}) != ('dataset_id' in envelope.get('payload', {}).get('dataset', {})):
             raise ProjectError('存档版本与地理数据类型不一致')
-        if envelope['schema_version'] not in {4, 5} and (envelope['schema_version'] == 3) != ('geography_metadata' in envelope.get('payload', {})):
+        if envelope['schema_version'] not in {4, 5, 6} and (envelope['schema_version'] == 3) != ('geography_metadata' in envelope.get('payload', {})):
             raise ProjectError('存档版本与历史范围元数据不一致')
-        if (envelope['schema_version'] == 5) != ('regions' in envelope.get('payload', {})):
+        if envelope['schema_version'] != 6 and (envelope['schema_version'] == 5) != ('regions' in envelope.get('payload', {})):
             raise ProjectError('存档版本与地区字段不一致')
-        if envelope['schema_version'] != 5 and (envelope['schema_version'] == 4) != ('reference_layers' in envelope.get('payload', {})):
+        if envelope['schema_version'] not in {5, 6} and (envelope['schema_version'] == 4) != ('reference_layers' in envelope.get('payload', {})):
             raise ProjectError('存档版本与参考图层字段不一致')
         digest = envelope["sha256"]
         if not isinstance(digest,str) or not re.fullmatch(r"[0-9a-f]{64}",digest) or not hmac.compare_digest(digest,hashlib.sha256(_canonical(envelope["payload"])).hexdigest()):
@@ -198,9 +235,39 @@ def load_project(path, expected_dataset, feature_ids):
         project = decode_project(data,expected_dataset,feature_ids)
         project.reference_layers = [replace(layer, image_path=str((Path(path).resolve().parent / layer.image_path).resolve()))
                                     for layer in project.reference_layers]
+        project.reference_layers = [_recover_garbled_reference(layer, Path(path).resolve().parent)
+                                    for layer in project.reference_layers]
         return project,hashlib.sha256(data).hexdigest()
     except OSError as exc:
         raise ProjectError(f"无法读取项目：{exc}") from exc
+
+
+def _recover_garbled_reference(layer, project_directory):
+    """Irreversible replacement characters need hash matching, not guessed decoding.
+
+    Search only existing local parent directories, nonrecursively, with bounded
+    candidates/bytes. Normal missing paths still require explicit relinking.
+    """
+    original = Path(layer.image_path)
+    if '\ufffd' not in layer.image_path or original.exists(): return layer
+    matches, inspected, total = [], set(), 0
+    try:
+        for directory in (original.parent, project_directory):
+            if not directory.is_dir(): continue
+            for candidate in directory.iterdir():
+                if candidate in inspected or candidate.suffix.lower() not in {'.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp'}:
+                    continue
+                if not candidate.is_file(): continue
+                inspected.add(candidate)
+                size = candidate.stat().st_size
+                total += size
+                if len(inspected) > 32 or total > 256_000_000: return layer
+                with candidate.open('rb') as stream:
+                    digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+                if digest == layer.image_sha256: matches.append(candidate)
+    except OSError:
+        return layer
+    return replace(layer, image_path=str(matches[0].resolve())) if len(matches) == 1 else layer
 
 
 def _write_temp(path, data):

@@ -19,7 +19,7 @@ class RegionMixin:
         self.lod_status = QLabel('')
         lod_toolbar.addWidget(self.lod_selector)
         lod_toolbar.addWidget(self.lod_status)
-        self.lod_selector.setToolTip('仅调整显示细节，不改变编辑工具或地块命中。LOD1未分组地块不画行政边界。')
+        self.lod_selector.setToolTip('仅调整矢量显示细节，不消除参考图片内的线条，不改变编辑工具或地块命中。LOD1现代地图显示Region外轮廓；用户历史地图显示Region及未分组历史地块边界。')
         def detail_changed():
             self.map_view.lod.policy.manual = self.lod_selector.currentData()
             self.map_view.lod.scale_changed()

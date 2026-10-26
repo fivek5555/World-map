@@ -11,7 +11,7 @@ import re
 from .loader import MapDataError
 
 CATALOG_PATH = Path(__file__).resolve().parents[1] / 'data/historical/registry.json'
-LEVELS = {'entity', 'states', 'provinces', 'districts', 'outline'}
+LEVELS = {'entity', 'states', 'provinces', 'districts', 'outline', 'user-polygons'}
 ALIASES = {'state': 'states', 'province': 'provinces', 'district': 'districts', 'empire-outline': 'outline'}
 
 

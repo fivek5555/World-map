@@ -317,9 +317,10 @@ class ReferenceMixin:
             self.reference_dialog = None
         self._cancel_reference_drag()
         self.reference_move.setChecked(False)
+        changed_editor = self._reference_snapshot is None or self._reference_snapshot[0] != snapshot[0]
         self._reference_snapshot = snapshot
         selected = self.selected_reference()
-        self.map_view.references.sync(self.editor.project.reference_layers, reload=force)
+        self.map_view.references.sync(self.editor.project.reference_layers, reload=force or changed_editor)
         self._protected_paths.update(self.map_view.references.source_paths)
         self.reference_list.blockSignals(True)
         self.reference_list.clear()

@@ -1,4 +1,4 @@
-"""WorldForge v0.8.4 desktop entry point."""
+"""WorldForge v0.9.0 desktop entry point."""
 import sys
 
 if sys.version_info < (3, 12):

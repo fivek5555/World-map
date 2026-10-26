@@ -77,7 +77,7 @@ class WorldForgeTests(unittest.TestCase):
         window = MainWindow(GeoJSONSource())
         window.show()
         self.app.processEvents()
-        self.assertEqual(window.windowTitle(), "WorldForge v0.8.4")
+        self.assertEqual(window.windowTitle(), "WorldForge v0.9.0")
         view = window.map_view
         initial = view.transform().m11()
         position = QPointF(view.viewport().rect().center())
