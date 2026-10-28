@@ -1,4 +1,6 @@
-# WorldForge v0.9.0
+# WorldForge v0.9.1
+
+新增[批量历史地块提取](docs/BATCH_EXTRACTION_v0.9.1.md)：框选图片范围、后台识别、取消、逐项人工审核及一次性创建/撤销。
 
 新增[历史地图半自动边界提取](docs/HISTORICAL_EXTRACTION_v0.9.0.md)：从已配准参考图选择种子、调整颜色与连通参数、预览并人工确认，生成独立用户历史地块。支持国家划归、Region、撤销重做及内嵌矢量存档；提取图层不自动成为正式历史GIS数据。
 
@@ -27,7 +29,7 @@ cd E:\Codex\2026-10-21\worldforge-v0-1-python-3-12
 .\.venv\Scripts\python.exe main.py
 ```
 
-窗口标题为 WorldForge v0.9.0。若旧版窗口仍在使用，请先在旧窗口保存项目；不要用旧程序覆盖包含参考图片或内嵌历史地块的新存档。
+窗口标题为 WorldForge v0.9.1。若旧版窗口仍在使用，请先在旧窗口保存项目；不要用旧程序覆盖包含参考图片或内嵌历史地块的新存档。
 
 本机虚拟环境是 Python 3.12.14 / PySide6 6.12.0 / Shapely 2.2.0 / pyproj 3.8.0 / pyshp 3.1.6。默认系统 Python 为3.10，不能直接用它运行本项目。新机器安装3.12+后：
 

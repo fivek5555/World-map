@@ -220,7 +220,9 @@ class ExtractionMixin:
         if not hasattr(self, 'historical_hover_info') or self.editor.project.custom_features is None:
             return
         hover_id = ''
-        if getattr(self, 'extraction_dialog', None):
+        if getattr(self, 'batch_dialog', None):
+            text = '批量提取预览尚未确认：框选后后台识别，逐项勾选并确认才会创建地块。'
+        elif getattr(self, 'extraction_dialog', None):
             text = '当前为提取种子模式，点击用于识别；关闭提取窗口后可选择地块。'
         elif self.reference_move.isChecked():
             text = '当前为参考图自由微调，左键移动图片；关闭微调后可选择地块。'
@@ -363,8 +365,11 @@ class ExtractionMixin:
             self.activate_geography(key)
 
     def commit_extraction(self, candidate, layer, seeds, options, coefficients, name):
-        name = name.strip()
-        if not 1 <= len(name) <= 120: raise ValueError('地块名称须为1至120个字符')
+        return self.commit_extractions([(candidate,seeds,options,name)],layer,coefficients)[0]
+
+    def commit_extractions(self, entries, layer, coefficients, *, batch_roi=None):
+        """Validate the entire batch before a single geography history command."""
+        if not 1<=len(entries)<=128: raise ValueError('每次须确认1至128个地块')
         current = self.editor.project
         if (layer not in current.reference_layers or layer.transform is None
                 or effective_coefficients(layer) != tuple(coefficients)
@@ -377,14 +382,26 @@ class ExtractionMixin:
             target.current_country_id = current.current_country_id
             target.reference_layers = list(current.reference_layers)
             target.context_visibility = dict(current.context_visibility)
-        feature = feature_from_candidate(candidate, target.dataset, layer, seeds, options, coefficients, name)
+        features=[]
+        for candidate,seeds,options,name in entries:
+            name=name.strip()
+            if not 1<=len(name)<=120: raise ValueError('地块名称须为1至120个字符')
+            feature=feature_from_candidate(candidate,target.dataset,layer,seeds,options,coefficients,name)
+            if batch_roi is not None:
+                feature=replace(feature,properties=dict(feature.properties,
+                    extraction_method='batch-color-components-v1',batch_roi=list(batch_roi)))
+            features.append(feature)
         editor = self.editor if reuse else Editor(target, ())
-        event = editor.set_custom_features((*target.custom_features, feature))
+        # set_custom_features validates all new/existing geometries and overlaps
+        # before executing. No workspace is registered on validation failure.
+        event = editor.set_custom_features((*target.custom_features,*features))
         if reuse: self._apply_edit(event)
         else: self._activate_user_project(target, editor)
-        self.map_view.select_feature(feature.feature_id)
-        self.last_extracted_id = feature.feature_id
-        return feature.feature_id
+        ids=[f.feature_id for f in features]
+        self.map_view.set_selection(ids)
+        self.last_extracted_id = ids[-1]
+        self.last_extracted_ids = tuple(ids)
+        return ids
 
     def rename_custom_feature(self, feature_id, name):
         if self.editor.project.custom_features is None: raise ValueError('当前不是用户提取历史图层')

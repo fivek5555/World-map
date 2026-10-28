@@ -84,6 +84,18 @@ def extract_boundary(rgb, seeds, coefficients, options=ExtractionOptions()):
     count = int(selected.sum())
     if count < 9: raise ValueError('区域过小，可能点中了文字、边界线或噪点')
     if count > selected.size * .85: raise ValueError('候选占满大部分识别窗口，无法可靠区分背景')
+    return vectorize_mask(selected, (left, top), coefficients, options)
+
+
+def vectorize_mask(selected, offset, coefficients, options):
+    """Shared contour/holes/affine validation for seed and batch components.
+
+    The caller validates ROI/background rules. This function owns its local mask
+    and may fill small holes; it never touches the original raster.
+    """
+    left, top = offset
+    a, b, c, d, e, f = coefficients
+    count = int(selected.sum())
     filled = 0
     if options.text_hole_area:
         n, labels, stats, _ = cv2.connectedComponentsWithStats(1 - selected, connectivity=4)
