@@ -39,7 +39,7 @@ def _pairs(pairs):
     return result
 
 
-def _validate_payload(payload, expected_dataset=None, feature_ids=None):
+def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow_cow=False):
     fields = {"dataset", "countries", "ownership", "current_country_id"}
     if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers', 'regions', 'custom_features', 'context_visibility'}:
         raise ProjectError("项目字段不完整或无法识别")
@@ -73,6 +73,8 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None):
         if any(not isinstance(v,str) or not v for v in metadata.values()) or metadata["layer"] != "ADM1" or not re.fullmatch(r"[0-9a-f]{64}",metadata["sha256"]):
             raise ProjectError("行政区数据版本信息无效")
         dataset = DatasetRef(**metadata)
+    if isinstance(dataset,HistoricalRef) and dataset.dataset_id.startswith('user-cow-') and not allow_cow:
+        raise ProjectError('COW数据集必须使用schema 7及经过校验的完整基础数据')
     custom_features = None
     if 'custom_features' in payload:
         raw_features = payload['custom_features']
@@ -130,7 +132,7 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None):
     for fid,cid in owners.items():
         if not isinstance(fid,str) or not fid or not isinstance(cid,str) or cid not in countries:
             raise ProjectError("领土引用了无效行政区或国家")
-        if isinstance(dataset, HistoricalRef) and not fid.startswith(f'hist:{dataset.dataset_id}:'):
+        if isinstance(dataset, HistoricalRef) and not dataset.dataset_id.startswith('user-cow-') and not fid.startswith(f'hist:{dataset.dataset_id}:'):
             raise ProjectError('历史领土引用了其他数据集的 ID；不会自动转换现代归属')
         if feature_ids is not None and fid not in feature_ids:
             raise ProjectError(f"当前数据集缺少存档行政区：{fid}")
@@ -168,7 +170,7 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None):
         raise ProjectError(f'地区数据无效：{exc}') from exc
     if custom_features is not None and geography is None:
         raise ProjectError('用户提取图层缺少来源和人工范围元数据')
-    if custom_features is not None and (geography.geographic_scope != 'user-extracted'
+    if custom_features is not None and (geography.geographic_scope != ('user-freehand' if dataset.dataset_id.startswith('user-freehand-') else 'user-extracted')
             or geography.admin_level != 'user-polygons' or not geography.editable
             or geography.status != 'experimental' or geography.parent_id is not None):
         raise ProjectError('用户提取地块只能作为独立、非正式的局部历史图层')
@@ -180,6 +182,9 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None):
 
 
 def encode_project(project):
+    if project.cow is not None:
+        from .cow import encode
+        return (json.dumps(encode(project),ensure_ascii=False,indent=2,allow_nan=False)+'\n').encode('utf-8')
     payload = {"dataset":asdict(project.dataset), "countries":[asdict(c) for c in project.countries.values()],
                "ownership":dict(project.ownership), "current_country_id":project.current_country_id}
     if project.geography_metadata is not None:
@@ -207,6 +212,11 @@ def decode_project(data, expected_dataset=None, feature_ids=None):
                               parse_constant=lambda value: (_ for _ in ()).throw(ProjectError("非法JSON数值")))
         if not isinstance(envelope,dict) or set(envelope) != {"format","schema_version","payload","sha256"}:
             raise ProjectError("不是完整的WorldForge项目文件")
+        if envelope['format']=='WorldForgeProject' and type(envelope['schema_version']) is int and envelope['schema_version']==7:
+            from .cow import decode
+            try:return decode(envelope,expected_dataset)
+            except (ValueError,OSError,KeyError,TypeError,AttributeError,IndexError) as exc:
+                raise ProjectError(f'schema 7无法恢复，基础数据必须可用且指纹匹配：{exc}') from exc
         if envelope["format"] != "WorldForgeProject" or type(envelope["schema_version"]) is not int or envelope["schema_version"] not in {1, 2, 3, 4, 5, 6}:
             raise ProjectError("不支持的项目格式或版本")
         if (envelope['schema_version'] == 6) != ('custom_features' in envelope.get('payload', {})):
@@ -286,6 +296,11 @@ def _write_temp(path, data):
 
 def save_project(path, project, *, expected_token=None, overwrite=False):
     path = Path(path)
+    if project.cow is not None and path.exists():
+        try:
+            if json.loads(path.read_text(encoding='utf-8-sig')).get('schema_version')==6:
+                raise ProjectError('禁止用schema 7覆盖schema 6原档；请选择新文件')
+        except (UnicodeError,json.JSONDecodeError):pass
     if path.suffix.lower() != ".json":
         raise ProjectError("项目存档必须使用.json扩展名；不会覆盖GeoJSON地图")
     references = []

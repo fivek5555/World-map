@@ -31,8 +31,9 @@ def custom_reference(features, dataset_id, name, year):
     if features:
         bounds = union_all([geometry(f) for f in features]).bounds
     else: bounds = (-180., -90., 180., 90.)
-    return HistoricalRef(SOURCE, VERSION, fingerprint(features), 'user-polygons', dataset_id,
-                         name, year, LICENSE, tuple(bounds), 'OGC:CRS84', 'strict', MAPPING_SHA)
+    free=dataset_id.startswith('user-freehand-')
+    return HistoricalRef('User freehand edits of source geography' if free else SOURCE, 'WorldForge freehand 1' if free else VERSION, fingerprint(features), 'user-polygons', dataset_id,
+                         name, year, 'Source dataset licenses retained; user geometry edits' if free else LICENSE, tuple(bounds), 'OGC:CRS84', 'strict', hashlib.sha256(b'WorldForge freehand 1').hexdigest() if free else MAPPING_SHA)
 
 
 def new_custom_project(name, year):
@@ -46,10 +47,11 @@ def new_custom_project(name, year):
 
 
 def validate_custom_features(features, ref):
-    if (not isinstance(ref, HistoricalRef) or not ref.dataset_id.startswith('user-extracted-')
-            or ref.source != SOURCE or ref.version != VERSION or ref.layer != 'user-polygons'):
+    free=isinstance(ref,HistoricalRef) and ref.dataset_id.startswith('user-freehand-')
+    if (not isinstance(ref, HistoricalRef) or not ref.dataset_id.startswith(('user-extracted-','user-freehand-'))
+            or ref.source != ('User freehand edits of source geography' if free else SOURCE) or ref.version != ('WorldForge freehand 1' if free else VERSION) or ref.layer != 'user-polygons'):
         raise ValueError('用户提取图层的数据集声明无效')
-    UUID(ref.dataset_id.removeprefix('user-extracted-'))
+    UUID(ref.dataset_id.removeprefix('user-freehand-' if free else 'user-extracted-'))
     if len(features) > 2000: raise ValueError('用户提取图层最多2000个地块')
     ids, shapes = set(), []
     vertices = 0
@@ -72,7 +74,10 @@ def validate_custom_features(features, ref):
             polygon = Polygon(rings[0], rings[1:])
             if not polygon.is_valid or polygon.area <= 1e-12: raise ValueError('提取地块几何无效')
         provenance = feature.properties
-        if (not isinstance(provenance, dict) or provenance.get('manual_extraction') is not True
+        valid_free=(free and isinstance(provenance,dict) and provenance.get('manual_edit') is True
+                    and isinstance(provenance.get('source_feature_id'),str) and isinstance(provenance.get('source_dataset'),dict))
+        if free and not valid_free:raise ValueError('手绘地块缺少明确源数据和人工编辑标记')
+        if not free and (not isinstance(provenance, dict) or provenance.get('manual_extraction') is not True
                 or not re.fullmatch('[0-9a-f]{64}', str(provenance.get('image_sha256', '')))
                 or type(provenance.get('year')) is not int or provenance['year'] != ref.year):
             raise ValueError('地块缺少人工提取和原图SHA256来源标记')

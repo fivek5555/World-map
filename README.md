@@ -1,4 +1,8 @@
-# WorldForge v0.9.1
+# WorldForge v0.10.0
+
+本轮[性能实测与限制](docs/PERFORMANCE_v0.10.0.md)：增量更新及带SHA验证的进程缓存；包含三轮前后对比、冷/热重开；历史GIS缺失问题已解决，最终277项回归通过，详见[最终验收报告](docs/FINAL_ACCEPTANCE_v0.10.0.md)。
+
+新增[自由手绘边界](docs/FREEHAND_v0.10.0.md)：建立完整写时复制工作区，无需图片即可自由切割；schema 7只保存修改几何，全部未修改源地块保持可选、可划归。
 
 新增[批量历史地块提取](docs/BATCH_EXTRACTION_v0.9.1.md)：框选图片范围、后台识别、取消、逐项人工审核及一次性创建/撤销。
 
@@ -29,7 +33,7 @@ cd E:\Codex\2026-10-21\worldforge-v0-1-python-3-12
 .\.venv\Scripts\python.exe main.py
 ```
 
-窗口标题为 WorldForge v0.9.1。若旧版窗口仍在使用，请先在旧窗口保存项目；不要用旧程序覆盖包含参考图片或内嵌历史地块的新存档。
+窗口标题为 WorldForge v0.10.0。若旧版窗口仍在使用，请先在旧窗口保存项目；不要用旧程序覆盖包含参考图片或内嵌历史地块的新存档。
 
 本机虚拟环境是 Python 3.12.14 / PySide6 6.12.0 / Shapely 2.2.0 / pyproj 3.8.0 / pyshp 3.1.6。默认系统 Python 为3.10，不能直接用它运行本项目。新机器安装3.12+后：
 

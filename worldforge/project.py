@@ -50,6 +50,7 @@ class Project:
     regions: dict[str, Region] = field(default_factory=dict)
     custom_features: tuple | None = None
     context_visibility: dict = field(default_factory=dict)
+    cow: object | None = None
 
     def counts(self):
         return Counter(self.ownership.values())
@@ -175,7 +176,8 @@ class Editor:
         if self.project.custom_features is None:
             raise ValueError('只能在独立用户历史图层修改地块')
         features = tuple(features)
-        ids = validate_custom_features(features, self.project.dataset)
+        ids = (self.project.cow.validate(features,self.project.dataset.dataset_id) if self.project.cow is not None
+               else validate_custom_features(features, self.project.dataset))
         if not set(self.project.ownership).issubset(ids):
             raise ValueError('请先清除待删除地块的归属')
         validate_regions(self.project.regions.values(), self.project.dataset, ids)
@@ -266,11 +268,17 @@ class Editor:
         if command.kind == 'custom_features':
             from .custom_geography import custom_reference
             previous = self.feature_ids
+            old_features={f.feature_id:f for f in self.project.custom_features}
             self.project.custom_features = tuple(value)
             self.feature_ids = frozenset(f.feature_id for f in value)
             ref = self.project.dataset
-            self.project.dataset = custom_reference(value, ref.dataset_id, ref.name, ref.year)
-            return Change(previous | self.feature_ids, False, True)
+            if self.project.cow is None:
+                self.project.dataset = custom_reference(value, ref.dataset_id, ref.name, ref.year)
+            affected=previous|self.feature_ids
+            if self.project.cow is not None:
+                current={f.feature_id:f for f in value}
+                affected=frozenset(fid for fid in old_features.keys()|current.keys() if old_features.get(fid) is not current.get(fid))
+            return Change(affected, False, True)
         if command.kind == 'region':
             if value is None:
                 self.project.regions.pop(command.key, None)

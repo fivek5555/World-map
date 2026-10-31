@@ -40,7 +40,7 @@ def validate_regions(regions, dataset, feature_ids=None):
             raise ValueError('成员已经属于其他地区或存在重复成员')
         if feature_ids is not None and not set(members).issubset(feature_ids):
             raise ValueError('地区含有当前数据集不存在的地块')
-        if hasattr(dataset, 'dataset_id') and any(not fid.startswith(f'hist:{dataset.dataset_id}:') for fid in members):
+        if hasattr(dataset, 'dataset_id') and not dataset.dataset_id.startswith('user-cow-') and any(not fid.startswith(f'hist:{dataset.dataset_id}:') for fid in members):
             raise ValueError('历史地区含有其他数据集的地块')
         seen_ids.add(r.region_id)
         seen_members.update(members)

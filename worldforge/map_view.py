@@ -47,6 +47,9 @@ class MapLayer:
     ready: bool = False
     hit_items: tuple = ()
     hit_index: object = None
+    delta_items: tuple = ()
+    delta_index: object = None
+    hit_dirty: int = 0
 
 
 class MapView(QGraphicsView):
@@ -151,6 +154,38 @@ class MapView(QGraphicsView):
         other_ids = {fid for key, value in self.layers.items() if key != layer_id for fid in value.features}
         if any(f.feature_id in other_ids for f in features):
             raise ValueError("Feature IDs must be unique across layers")
+        previous=self.layers.get(layer_id)
+        if layer_id=='ADM1' and previous and previous.ready and not incremental:
+            updated={f.feature_id:f for f in features}
+            changed={fid for fid in previous.features.keys()|updated.keys() if previous.features.get(fid) is not updated.get(fid)}
+            new_style=style or BaseStyle()
+            editor_changed=getattr(previous.style,'editor',None) is not getattr(new_style,'editor',None)
+            previous.style=new_style;previous.visible=visible
+            for fid in changed:
+                for item in previous.items.pop(fid,[]):self.scene().removeItem(item)
+                self.feature_items.pop(fid,None)
+            previous.features=updated
+            for fid in changed & updated.keys():self._add_feature(layer_id,previous,updated[fid])
+            self.selected_ids.intersection_update(updated)
+            if self.selected_id not in updated:self.selected_id=next(iter(self.selected_ids),None)
+            if changed:
+                previous.hit_dirty+=len(changed)
+                if previous.hit_index is None or previous.hit_dirty>128 or getattr(self.political.project,'cow',None) is None:
+                    previous.hit_index=None;previous.hit_items=();previous.delta_items=();previous.delta_index=None;previous.hit_dirty=0
+                else:
+                    extra=[item for item in previous.delta_items if item in previous.items.get(item.data(0),())]
+                    extra.extend(item for fid in changed & updated.keys() for item in previous.items[fid])
+                    previous.delta_items=tuple(extra)
+                    rects=[item.path().boundingRect() for item in extra]
+                    previous.delta_index=STRtree([box(r.left(),r.top(),r.right(),r.bottom()) for r in rects]) if rects else None
+                self.political.engine.update_features(updated,changed)
+                self.lod._fine_key=None
+                for rid,r in getattr(self.political.project,'regions',{}).items():
+                    if changed.intersection(r.member_feature_ids):self.region_overlay.cache.pop(rid,None)
+            else:self.political.engine.features=updated
+            self.region_overlay.features=updated;self.region_overlay.engine=self.political.engine
+            if editor_changed:self.refresh_features(layer_id,set(updated)-changed)
+            return
         self.remove_layer(layer_id)
         layer = MapLayer({f.feature_id: f for f in features}, style or BaseStyle(), visible)
         self.layers[layer_id] = layer
@@ -197,6 +232,8 @@ class MapView(QGraphicsView):
             item.setData(0, feature.feature_id)
             item.setData(1, layer_id)
             item.setZValue(10 if layer_id == "ADM1" else 0)
+            self._draw_sequence=getattr(self,'_draw_sequence',0)+1
+            item.setData(3,self._draw_sequence)
             item.setVisible(layer.visible)
             # Let the view retain full control of left-button drag versus click.
             item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
@@ -227,13 +264,20 @@ class MapView(QGraphicsView):
             return None
         self.ensure_hit_index(layer)
         candidates = set()
-        for index in layer.hit_index.query(Point(position.x(), position.y())):
-            item = layer.hit_items[int(index)]
+        for item in self.query_items(layer,Point(position.x(), position.y())):
             # Exact geographic fill only: ignore pen width, opacity, paint LOD and
             # passive items. OddEven paths preserve holes and multipart pieces.
             if item.path().contains(item.mapFromScene(position)):
                 candidates.add(item.data(0))
         return layer.features[min(candidates)] if candidates else None
+
+    def query_items(self,layer,shape):
+        self.ensure_hit_index(layer)
+        for tree,items in ((layer.hit_index,layer.hit_items),(layer.delta_index,layer.delta_items)):
+            if tree is None:continue
+            for index in tree.query(shape):
+                item=items[int(index)]
+                if item in layer.items.get(item.data(0),()):yield item
 
     def ensure_hit_index(self, layer=None):
         layer = layer or self.layers.get('ADM1')

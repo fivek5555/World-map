@@ -280,8 +280,10 @@ class ExtractionMixin:
         finally:
             self._context_syncing = False
         modern = self.geographies.get('modern')
-        if context.custom_active and modern:
+        if context.custom_active and modern and self.editor.project.cow is None:
             context.set_geometry('modern', modern.features, TerritoryStyle(modern.editor))
+        if self.editor.project.cow is not None:
+            context.visibility['modern'] = False
         if context.custom_active:
             self._last_custom_context = self.active_geography
         else:

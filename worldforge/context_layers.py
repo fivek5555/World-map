@@ -59,7 +59,7 @@ class ContextLayers:
             return
         from .map_view import polygon_path
         old = self.signatures.get(key)
-        geometry_changed = self.sources.get(key) is not features
+        geometry_changed = old is None or self.sources.get(key) is not features
         if geometry_changed:
             self.geometry_builds += 1
             for item in self.items.pop(key, []): self.view.scene().removeItem(item)

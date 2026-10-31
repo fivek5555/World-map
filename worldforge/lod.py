@@ -7,6 +7,10 @@ from shapely import union_all, prepare
 from shapely.geometry import box, Point
 from .political_geometry import PoliticalGeometry
 from .political_view import geometry_path, border_pen
+from collections import OrderedDict
+
+# Process-only exact coast paths; file content SHA is verified by COW before reuse.
+_COW_COAST_PATHS=OrderedDict()
 
 
 class DetailPolicy:
@@ -87,6 +91,7 @@ class DetailController:
         self.country_cache.clear()
         self.boundary_paths.clear()
         self.coast_cache.clear()
+        if hasattr(self,'_unit_paths'):self._unit_paths.clear()
         self.grouped.clear()
         self._hit_items = []
         if hasattr(self, 'hit_index'): del self.hit_index
@@ -153,7 +158,7 @@ class DetailController:
             for key, region in project.regions.items():
                 members = frozenset(region.member_feature_ids)
                 previous = self.region_cache.get(key)
-                cachekey = (id(layer.features),members)
+                cachekey = (members,tuple(id(layer.features[fid]) for fid in sorted(members)))
                 if previous is None or previous[0] != cachekey:
                     shared = view.region_overlay.cache.get(key)
                     region_path = (shared[1] if view.region_overlay.features is layer.features
@@ -166,8 +171,13 @@ class DetailController:
             if project.custom_features is not None:
                 # User polygons are the historical regional units. Explicit
                 # Regions replace their internal member lines at LOD1.
+                if not hasattr(self,'_unit_paths'):self._unit_paths={}
+                for fid in set(self._unit_paths)-set(layer.features):self._unit_paths.pop(fid)
                 for fid in sorted(set(layer.features)-self.grouped):
-                    path.addPath(geometry_path(engine.feature_geometry(fid).boundary))
+                    feature=layer.features[fid];cached=self._unit_paths.get(fid)
+                    if cached is None or cached[0] is not feature:
+                        cached=(feature,geometry_path(engine.feature_geometry(fid).boundary));self._unit_paths[fid]=cached
+                    path.addPath(cached[1])
             self.item('regions',13).setPath(path)
             pen = QPen(QColor('#657882'),.9); pen.setCosmetic(True)
             self.items['regions'].setPen(pen)
@@ -175,7 +185,7 @@ class DetailController:
             for key in [k for k in self.items if k.startswith('country:') and k.split(':')[1] not in engine.countries]:
                 view.scene().removeItem(self.items.pop(key))
             for cid, shape in engine.countries.items():
-                key = (id(layer.features),shape.members)
+                key = (id(shape),shape.members)
                 previous = self.country_cache.get(cid)
                 if previous is None or previous[0] != key:
                     paths = [geometry_path(component) for component in shape.components]
@@ -212,13 +222,30 @@ class DetailController:
         for cid in set(self.country_cache)-set(engine.countries): self.country_cache.pop(cid)
         base = view.layers.get('ADM0')
         if self.view.context.custom_active or not base or not base.visible or not base.features: base = layer
+        cow=getattr(project,'cow',None)
+        if cow is not None and all(fid in cow.by_id or f.properties.get('base_feature_id') in cow.by_id for fid,f in layer.features.items()):
+            # Validated cuts preserve base coverage. Reuse its exact coast across cuts.
+            from types import SimpleNamespace
+            base=SimpleNamespace(features=cow.by_id)
         if self._coast_key is not base.features:
             self._coast_key = base.features
             cached = self.coast_cache.get(id(base.features))
+            cowkey=(cow.path,cow.reference.sha256) if cow is not None and base.features is cow.by_id else None
+            if cached is None and cowkey in _COW_COAST_PATHS:
+                cached=(base.features,_COW_COAST_PATHS[cowkey]);_COW_COAST_PATHS.move_to_end(cowkey)
             if cached is None:
-                land_engine = PoliticalGeometry(base.features)
-                land = union_all([land_engine.feature_geometry(fid) for fid in base.features])
+                from . import land_cache
+                land=land_cache.load(cow) if cowkey is not None else None
+                if land is None:
+                    land_engine = PoliticalGeometry(base.features)
+                    if cowkey is not None:
+                        land_engine.feature_cache.update((fid,g) for fid,g in cow.shape_by_id.items() if g.is_valid)
+                    land = union_all([land_engine.feature_geometry(fid) for fid in base.features])
+                    if cowkey is not None:land_cache.store(cow,land)
                 cached = (base.features,geometry_path(land))
+                if cowkey is not None:
+                    _COW_COAST_PATHS[cowkey]=cached[1]
+                    while len(_COW_COAST_PATHS)>2:_COW_COAST_PATHS.popitem(last=False)
                 if len(self.coast_cache) >= 4: self.coast_cache.pop(next(iter(self.coast_cache)))
                 self.coast_cache[id(base.features)] = cached
             item = self.item('coast',1)
@@ -249,8 +276,7 @@ class DetailController:
 
     def feature_at(self, point):
         candidates = set()
-        for index in self.hit_index.query(Point(point.x(),point.y())):
-            item = self._hit_items[int(index)]
+        for item in self.view.query_items(self.view.layers['ADM1'],Point(point.x(),point.y())):
             if item.path().contains(item.mapFromScene(point)):
                 candidates.add(item.data(0))
         return self.view.layers['ADM1'].features[min(candidates)] if candidates else None
@@ -259,10 +285,8 @@ class DetailController:
         """Reuse the exact hit index for export; preserve source drawing order."""
         margin = 2 / scale  # include cosmetic stroke and antialiasing at the edge
         rect = source.adjusted(-margin, -margin, margin, margin)
-        indices = sorted(self.hit_index.query(box(rect.left(), rect.top(), rect.right(), rect.bottom())))
         groups = {}
-        for index in indices:
-            item = self._hit_items[int(index)]
+        for item in sorted(self.view.query_items(self.view.layers['ADM1'],box(rect.left(), rect.top(), rect.right(), rect.bottom())),key=lambda i:i.data(3) or 0):
             groups.setdefault(item.data(0), []).append(item)
         return groups.items()
 

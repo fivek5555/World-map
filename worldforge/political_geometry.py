@@ -50,6 +50,11 @@ class PoliticalGeometry:
         self.boundary=GeometryCollection()
         self.repaired_ids=set()
         self.union_count=0
+        self.dirty_features=set()
+
+    def update_features(self,features,changed):
+        self.features=features;self.dirty_features.update(changed)
+        for fid in changed:self.feature_cache.pop(fid,None)
 
     def feature_geometry(self,feature_id):
         if feature_id not in self.feature_cache:
@@ -78,7 +83,7 @@ class PoliticalGeometry:
             for cid,members in groups.items():
                 members=frozenset(members)
                 previous=self.countries.get(cid)
-                if previous is not None and previous.members==members:
+                if previous is not None and previous.members==members and not members.intersection(self.dirty_features):
                     countries[cid]=previous
                     continue
                 geometry=union_all([self.feature_geometry(fid) for fid in sorted(members)])
@@ -95,4 +100,5 @@ class PoliticalGeometry:
             raise PoliticalGeometryError(f'无法合并政治边界：{exc}') from exc
         self.countries=countries
         self.boundary=boundary
+        self.dirty_features.clear()
         return changed

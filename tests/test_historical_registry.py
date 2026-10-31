@@ -194,7 +194,8 @@ class RegistryUITests(HistoricalFixture, unittest.TestCase):
     def test_original_v06_schema2_save_binds_only_to_exact_prussian_ids(self):
         path = CATALOG_PATH.parents[2]/'outputs'/'WorldForge-v0.6-普鲁士行省示例.json'
         if not path.exists():
-            self.skipTest('Original v0.6 local example absent')
+            # Deterministic format fixture, explicitly NOT a recovered personal save.
+            path = Path(__file__).parent/'fixtures'/'prussia-schema2.json'
         original = path.read_bytes()
         old = decode_project(original)
         window = self.make_window()

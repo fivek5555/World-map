@@ -1,6 +1,12 @@
 """Validated GeoJSON Polygon/MultiPolygon loading, independent of Qt."""
 import json
 import hashlib
+from dataclasses import dataclass
+from collections import OrderedDict
+_RECENT_VERIFIED=OrderedDict()
+
+def recent_verified(path,sha256):
+    return _RECENT_VERIFIED.get((str(Path(path).resolve()),sha256,1))
 from pathlib import Path
 
 from .models import MapFeature, Polygon
@@ -88,12 +94,22 @@ class GeoJSONSource:
         self.expected_sha256 = expected_sha256
 
     def load(self) -> tuple[MapFeature, ...]:
-        if self.expected_sha256:
-            try:
-                with self.path.open("rb") as stream:
-                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            except OSError as exc:
-                raise MapDataError(f"Cannot read {self.path}: {exc}") from exc
-            if digest != self.expected_sha256:
-                raise MapDataError(f"SHA256 mismatch: {self.path}")
-        return load_geojson(self.path, admin_level=self.admin_level)
+        try:
+            with self.path.open('rb') as f:before=hashlib.file_digest(f,'sha256').hexdigest()
+            if self.expected_sha256 and before!=self.expected_sha256:raise MapDataError(f'SHA256 mismatch: {self.path}')
+            features=load_geojson(self.path,admin_level=self.admin_level)
+            with self.path.open('rb') as f:after=hashlib.file_digest(f,'sha256').hexdigest()
+            if before!=after:raise MapDataError('GeoJSON changed while reading')
+            self.verified_load=_VerifiedLoad(str(self.path.resolve()),after,features,self.admin_level)
+            key=(self.verified_load.path,after,self.admin_level)
+            _RECENT_VERIFIED[key]=self.verified_load;_RECENT_VERIFIED.move_to_end(key)
+            while len(_RECENT_VERIFIED)>2:_RECENT_VERIFIED.popitem(last=False)
+            return features
+        except OSError as exc:raise MapDataError(f'Cannot read {self.path}: {exc}') from exc
+
+@dataclass(frozen=True)
+class _VerifiedLoad:
+    path:str
+    sha256:str
+    features:tuple
+    admin_level:int
