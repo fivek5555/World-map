@@ -143,11 +143,15 @@ class ContextLayers:
                 outline = bool(index % 2)
                 show = self.level == 2 or (key == 'historical' and outline and self.level == 1
                                           and item.data(0) not in self.grouped[key])
-                item.setVisible(visible and show)
+                want = visible and show
+                if item.isVisible() != want:
+                    item.setVisible(want)
             for name, item in self.details[key].items():
                 show = (self.level < 2 if name in {'land','coast'} or name.startswith('country:')
                         else self.level >= 1 if name == 'regions' else True)
-                item.setVisible(visible and show)
+                want = visible and show
+                if item.isVisible() != want:
+                    item.setVisible(want)
 
     def paint(self, painter, key, *, outlines=None, source=None):
         # Exactly the same cached paths and visibility as native scene display.

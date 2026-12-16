@@ -9,6 +9,7 @@ from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
 
+from . import __version__
 from .loader import ADM1_PATH, ADM1_SHA256, DATA_PATH, GeoJSONSource, MapDataError
 from .map_view import MapView
 from .models import FeatureSource
@@ -52,7 +53,7 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
     def __init__(self, source: FeatureSource, adm1_source: FeatureSource | None = None, *, historical_registry=None):
         super().__init__()
         features = source.load()
-        self.setWindowTitle("WorldForge v0.10.0")
+        self.setWindowTitle(f"WorldForge v{__version__}")
         self.resize(1280, 760)
         self.map_view = MapView(features, parent=self)
         self.setCentralWidget(self.map_view)
@@ -94,6 +95,8 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
         self._setup_extraction()
         self._setup_batch()
         self._setup_freehand()
+        from .compact_ui import setup_compact_ui
+        setup_compact_ui(self)
         self._selection_changed(None)
         if adm1_source is not None:
             self._adm1_message = "ADM1 正在后台读取…"
@@ -165,9 +168,23 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
             return
         if getattr(self,'batch_dialog',None): self.batch_dialog.close()
         self.map_view.cancel_stroke()
+        self.map_view.pan_cache.end()
+        self.map_view._end_render_interaction()
         if not self._closing and not self._confirm_geography_workspaces():
             event.ignore()
             return
+        overlays=(self.map_view.lod.aggregation, self.map_view.lod.coast_render)
+        busy=[overlay for overlay in overlays if overlay.worker is not None and overlay.worker.isRunning()]
+        if busy:
+            for overlay in busy:
+                overlay.disposed=True
+                overlay.request=None
+                overlay.worker.cancelled.set()
+            self._closing=True
+            self.setEnabled(False)
+            self.statusBar().showMessage('正在安全停止显示缓存任务，结束后自动关闭…')
+            QTimer.singleShot(50,self.close)
+            event.ignore();return
         # Avoid destroying a running QThread if closed while JSON is being read.
         if self.worker and self.worker.isRunning():
             self._closing = True
@@ -183,7 +200,7 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="WorldForge v0.10.0")
+    parser = argparse.ArgumentParser(description=f"WorldForge v{__version__}")
     parser.add_argument("--data", type=Path, default=DATA_PATH, help="ADM0 GeoJSON")
     parser.add_argument("--adm1-data", type=Path, default=ADM1_PATH)
     parser.add_argument("--smoke-test", action="store_true")
@@ -256,7 +273,7 @@ def main(argv=None) -> int:
                 args.screenshot.parent.mkdir(parents=True, exist_ok=True)
                 if not window.grab().save(str(args.screenshot)):
                     result = 1
-            print(f"WorldForge v0.10.0 smoke test: ADM1={window.adm1_count}; active={window.active_geography}; elapsed={perf_counter()-started:.2f}s; exit={result}")
+            print(f"WorldForge v{__version__} smoke test: ADM1={window.adm1_count}; active={window.active_geography}; elapsed={perf_counter()-started:.2f}s; exit={result}")
             window.close()
             if window.worker and window.worker.isRunning():
                 window.worker.finished.connect(lambda: app.exit(result))

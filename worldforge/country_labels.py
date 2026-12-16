@@ -11,11 +11,13 @@ class CountryLabelPolicy:
         self.mode = 'automatic'
 
     def set_mode(self, mode):
-        if mode not in {'automatic', 'always', 'hidden'}:
+        if mode not in {'automatic', 'always', 'hidden', 'fixed'}:
             raise ValueError('Unknown country label mode')
         self.mode = mode
 
     def visible_band(self):
+        if self.mode == 'fixed':
+            return 'fixed'
         if self.mode == 'hidden' or self.mode == 'automatic' and self.band == 'close':
             return None
         # At close range the manual override keeps a readable strategic label

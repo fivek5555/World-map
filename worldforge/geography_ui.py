@@ -57,7 +57,7 @@ class GeographyMixin:
         self.layer_actions['ADM1'].toggled.connect(self.geography_visible.setChecked)
         layout.addWidget(self.geography_visible)
         note = QLabel('每个数据集为独立项目工作区，切换保留未保存修改及撤销记录。\n'
-                      '各工作区须分别保存。历史模式只编辑历史地块，现代 ADM0/ADM1 可作为只读参考底图。')
+                      '普通地图与手绘状态分别保留；工具栏保存可统一另存项目容器，不自动合并归属。历史地理源仍需匹配。')
         note.setWordWrap(True)
         note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(note)
@@ -208,13 +208,5 @@ class GeographyMixin:
         dialog.exec()
 
     def _confirm_geography_workspaces(self):
-        self._remember_geography()
-        original = self.active_geography
-        dirty_keys = [key for key, workspace in self.geographies.items() if workspace.editor.dirty]
-        for key in dirty_keys:
-            self.activate_geography(key)
-            if not self._confirm_unsaved():
-                return False
-        if original is not None:
-            self.activate_geography(original)
-        return True
+        from .exit_flow import confirm_exit
+        return confirm_exit(self)

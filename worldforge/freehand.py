@@ -45,19 +45,20 @@ def plan_cut(features,path,dataset,cow=None):
     cutter=LineString(coords)
     if any(abs(a[0]-b[0])>180 for a,b in zip(coords,coords[1:])):raise ValueError('MVP不支持跨日期变更线的绘线')
     if cutter.length<1e-9 or not cutter.is_simple or cutter.is_ring:raise ValueError('绘线退化、自相交或闭合；请画一条不自交的开放边界')
-    shapes=[cow.shape_by_id[f.feature_id] if cow is not None and f.feature_id in cow.shape_by_id else geometry(f) for f in features]
     if cow is None:
+        shapes = [geometry(f) for f in features]
         hits=set(map(int,STRtree(shapes).query(cutter)))
     else:
         positions={f.feature_id:i for i,f in enumerate(features)}
         hits={positions[cow.features[int(i)].feature_id] for i in cow.tree.query(cutter) if cow.features[int(i)].feature_id in positions}
         extra=[i for i,f in enumerate(features) if f.feature_id not in cow.by_id]
+        shapes = {i:geometry(features[i]) for i in extra}
         if extra:hits.update(extra[int(i)] for i in STRtree([shapes[j] for j in extra]).query(cutter))
     if len(hits)>50:raise ValueError('单次切割涉及超过50个候选地块，请缩小范围')
     output=[];children={}
     for i,f in enumerate(features):
-        shape=shapes[i]
         if i not in hits:output.append(f);continue
+        shape = cow.shape_by_id[f.feature_id] if cow is not None and f.feature_id in cow.by_id else shapes[i]
         if not shape.is_valid:raise ValueError('相交源地块几何无效，拒绝自动修复')
         parts=list(shape.geoms) if isinstance(shape,MultiPolygon) else [shape]
         pieces=[];changed=False

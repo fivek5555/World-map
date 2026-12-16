@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor, QKeySequence
 from PySide6.QtWidgets import QColorDialog, QFileDialog, QInputDialog, QMessageBox
 
+from . import __version__
 from .country_panel import CountryPanel
 from .project import Change, Editor, Project, TerritoryStyle
 from .storage import ProjectError, load_project as read_project, save_project as write_project
@@ -72,16 +73,18 @@ class EditingMixin(VisualizationMixin):
             action.setEnabled(ready and not self.editor.stroke_active)
         self.export_action.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
         self.display_selector.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
-        title="WorldForge v0.10.0"
+        title=f"WorldForge v{__version__}"
         if hasattr(self.editor.project.dataset, 'name'):
             title += f" — {self.editor.project.dataset.name}"
         workspace = getattr(self, 'geographies', {}).get(getattr(self, 'active_geography', None))
         if workspace and workspace.dataset:
             meta = workspace.dataset.metadata
-            title = f'WorldForge v0.10.0 — {meta.display_name} · {meta.year} [{meta.geographic_scope}]'
+            title = f'WorldForge v{__version__} — {meta.display_name} · {meta.year} [{meta.geographic_scope}]'
         if self.project_path:
             title+=f" — {self.project_path.name}"
-        if self.editor.dirty:
+        elif getattr(self,'container_path',None):
+            title+=f" — {self.container_path.name}"
+        if self.editor.dirty or any(ws.editor.dirty for key,ws in getattr(self,'geographies',{}).items() if key!=getattr(self,'active_geography',None)):
             title+=" *"
         self.setWindowTitle(title)
         self.refresh_references()
@@ -154,6 +157,7 @@ class EditingMixin(VisualizationMixin):
             self.statusBar().showMessage("请等待地图加载完成，并在使用画笔前选择国家")
             return
         self.editor.begin_stroke(owner)
+        self.map_view._stroke_active = True
         self._refresh_editor_ui()
 
     def _paint_feature(self,feature):
@@ -161,13 +165,19 @@ class EditingMixin(VisualizationMixin):
             affected = set()
             for fid in self.map_view.edit_members(feature.feature_id):
                 affected.update(self.editor.paint(fid).feature_ids)
-            self._apply_edit(Change(frozenset(affected), bool(affected)))
+            if affected:
+                self.map_view.preview_stroke_features(affected)
+            self._selection_changed(feature)
 
     def _end_stroke(self):
+        self.map_view._stroke_active = False
+        self.map_view.clear_stroke_preview()
         if self.editor.stroke_active:
             self._apply_edit(self.editor.commit_stroke())
 
     def _cancel_stroke(self):
+        self.map_view._stroke_active = False
+        self.map_view.clear_stroke_preview()
         if self.editor.stroke_active:
             self._apply_edit(self.editor.cancel_stroke())
 

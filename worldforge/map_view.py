@@ -87,6 +87,8 @@ class MapView(QGraphicsView):
         self.selected_ids: set[str] = set()
         self.tool = "browse"
         self._painting = False
+        self._stroke_active = False
+        self._stroke_preview_ids: set[str] = set()
         self._stroke_seen: set[str] = set()
         self._stroke_position = None
         self._pan_position = None
@@ -101,6 +103,16 @@ class MapView(QGraphicsView):
         self.references = ReferenceOverlay(self)
         self.context = ContextLayers(self)
         self.lod = DetailController(self)
+        from .pan_render import PanRenderCache
+        self.pan_cache = PanRenderCache(self)
+        self.pan_cache.enabled = True
+        from .tile_engine import MapTileEngine
+        self.tile_engine = MapTileEngine(self)
+        self._render_interacting = False
+        self._render_timer = QTimer(self)
+        self._render_timer.setSingleShot(True)
+        self._render_timer.setInterval(120)
+        self._render_timer.timeout.connect(self._end_render_interaction)
         self.set_features(features, style or BaseStyle())
 
     def edit_members(self, feature_id):
@@ -115,6 +127,8 @@ class MapView(QGraphicsView):
         self.finish_stroke()
         self.region_mode = bool(enabled)
         self.cancel_selection()
+        if hasattr(self, 'tile_engine'):
+            self.tile_engine.invalidate_all()
         self.set_display_mode(self.display_mode)
 
     def sync_regions(self):
@@ -132,6 +146,11 @@ class MapView(QGraphicsView):
         self.add_layer("ADM0", features, style)
 
     def remove_layer(self, layer_id: str):
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
+        if hasattr(self, 'tile_engine'):
+            self.tile_engine.clear()
         if layer_id == "ADM1":
             self.cancel_stroke()
             self.lod.reset()
@@ -185,6 +204,8 @@ class MapView(QGraphicsView):
             else:self.political.engine.features=updated
             self.region_overlay.features=updated;self.region_overlay.engine=self.political.engine
             if editor_changed:self.refresh_features(layer_id,set(updated)-changed)
+            if changed and hasattr(self, 'tile_engine'):
+                self.tile_engine.invalidate_all()
             return
         self.remove_layer(layer_id)
         layer = MapLayer({f.feature_id: f for f in features}, style or BaseStyle(), visible)
@@ -203,6 +224,8 @@ class MapView(QGraphicsView):
                 feature = next(iterator, None)
                 if feature is None:
                     layer.ready = True
+                    if hasattr(self, 'tile_engine'):
+                        self.tile_engine.invalidate_all(keep_fallback=False)
                     self.layer_progress.emit(layer_id, completed, len(features))
                     self.layer_loaded.emit(layer_id)
                     return
@@ -243,15 +266,25 @@ class MapView(QGraphicsView):
         self.feature_items[feature.feature_id] = items
 
     def set_layer_visible(self, layer_id: str, visible: bool):
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
+        if hasattr(self, 'tile_engine'):
+            self.tile_engine.invalidate_all()
         if layer_id == "ADM1" and not visible:
             self.cancel_stroke()
         layer = self.layers.get(layer_id)
         if layer is None:
             return
         layer.visible = visible
-        for items in layer.items.values():
-            for item in items:
-                item.setVisible(visible)
+        if not self.lod.active():
+            for items in layer.items.values():
+                for item in items:
+                    if item.isVisible() != visible:
+                        item.setVisible(visible)
+        else:
+            self.lod._opacity_key = None
+            self.lod._visibility_signature = None
         if not visible and self.selected_id in layer.features:
             self.select_feature(None)
         self.sync_politics()
@@ -294,6 +327,9 @@ class MapView(QGraphicsView):
         self.set_selection(ids, feature_id if feature_id in ids else None)
 
     def set_selection(self, feature_ids, primary=None):
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
         layer = self.layers.get("ADM1")
         ids = set(feature_ids)
         if self.region_mode:
@@ -306,10 +342,14 @@ class MapView(QGraphicsView):
             return
         self.selected_ids = ids
         self.selected_id = primary
+        # Tile overlays draw selection and stroke previews directly. Keep
+        # hidden source items out of the scene query during the gesture.
+        tiled = self.tile_engine.active() and self.lod.active()
         for fid in old_ids ^ ids:
             if not layer or fid not in layer.items:
                 continue
             selected = fid in ids
+            in_preview = fid in self._stroke_preview_ids
             color = "#f4bc58" if selected else layer.style.fill_color(layer.features[fid])
             pen = QPen(QColor("#b45309" if selected else "#52675e"), 1.5 if selected else 0.55)
             pen.setCosmetic(True)
@@ -318,9 +358,106 @@ class MapView(QGraphicsView):
             for item in layer.items[fid]:
                 item.setBrush(QColor(color))
                 item.setPen(pen)
-                item.setZValue(20 if selected else 10)
-        self.sync_regions()
+                item.setZValue(20 if selected else (12 if in_preview else 10))
+                if not tiled and self.lod.active() and self.lod.level < 2:
+                    want_vis = selected or in_preview
+                    want_op = 1 if want_vis else 0
+                    if item.opacity() != want_op:
+                        item.setOpacity(want_op)
+                    if item.isVisible() != want_vis:
+                        item.setVisible(want_vis)
+            if not tiled and self.lod.active() and self.lod.level < 2:
+                if selected or in_preview:
+                    self.lod._visible_source_ids.add(fid)
+                else:
+                    self.lod._visible_source_ids.discard(fid)
+        if not (self._painting or self._stroke_active) or self.region_mode:
+            self.sync_regions()
+        if tiled and not self.region_mode:
+            self._update_overlay_items(layer, old_ids ^ ids)
+        elif self.tile_engine.active():
+            self.viewport().update()
         self.selection_changed.emit(layer.features[primary] if primary else None)
+
+    def _update_overlay_items(self, layer, ids):
+        # Include cosmetic outlines, even when only a corner crosses the viewport.
+        if layer is None:
+            return
+        transform = self.viewportTransform()
+        viewport = self.viewport()
+        clip = viewport.rect()
+        for fid in ids:
+            for item in layer.items.get(fid, ()):
+                rect = transform.mapRect(item.boundingRect()).toAlignedRect().adjusted(-4, -4, 4, 4)
+                if rect.intersects(clip):
+                    viewport.update(rect.intersected(clip))
+
+    def preview_stroke_features(self, feature_ids):
+        """画笔拖动期间仅做局部即时填色预览，不触发全图政治合并与重切。"""
+        if not feature_ids:
+            return
+        layer = self.layers.get("ADM1")
+        if layer is None:
+            return
+        self._stroke_preview_ids.update(feature_ids)
+        if hasattr(self, 'tile_engine') and self.tile_engine.active():
+            for fid in feature_ids:
+                if fid in layer.items and fid not in self.selected_ids:
+                    color = QColor(layer.style.fill_color(layer.features[fid]))
+                    for item in layer.items[fid]:
+                        item.setBrush(color)
+            self._update_overlay_items(layer, feature_ids)
+            return
+        lod_below_fine = self.lod.active() and self.lod.level < 2
+        no_pen = QPen(Qt.PenStyle.NoPen)
+        for fid in feature_ids:
+            items = layer.items.get(fid)
+            if not items:
+                continue
+            selected = fid in self.selected_ids
+            if not selected:
+                color = QColor(layer.style.fill_color(layer.features[fid]))
+                for item in items:
+                    item.setBrush(color)
+                    if lod_below_fine:
+                        item.setPen(no_pen)
+                        item.setZValue(12)
+                        if item.opacity() != 1:
+                            item.setOpacity(1)
+                        if not item.isVisible():
+                            item.setVisible(True)
+            elif lod_below_fine:
+                for item in items:
+                    if item.opacity() != 1:
+                        item.setOpacity(1)
+                    if not item.isVisible():
+                        item.setVisible(True)
+            if lod_below_fine:
+                self.lod._visible_source_ids.add(fid)
+        if lod_below_fine:
+            self.lod._visibility_signature = None
+
+    def clear_stroke_preview(self):
+        if not self._stroke_preview_ids:
+            return
+        layer = self.layers.get("ADM1")
+        preview_ids = set(self._stroke_preview_ids)
+        self._stroke_preview_ids.clear()
+        if hasattr(self, 'tile_engine') and self.tile_engine.active():
+            self.viewport().update()
+            return
+        if layer is not None:
+            lod_below_fine = self.lod.active() and self.lod.level < 2
+            for fid in preview_ids:
+                selected = fid in self.selected_ids
+                for item in layer.items.get(fid, ()):
+                    if not selected:
+                        item.setZValue(10)
+                        if lod_below_fine and item.isVisible():
+                            item.setVisible(False)
+                if lod_below_fine and not selected:
+                    self.lod._visible_source_ids.discard(fid)
+        self.lod._visibility_signature = None
 
     def refresh_layer_style(self, layer_id: str, style: FeatureStyle):
         """Future territory coloring can supply a style without changing geometry."""
@@ -330,19 +467,66 @@ class MapView(QGraphicsView):
             if fid not in self.selected_ids:
                 for item in items:
                     item.setBrush(QColor(style.fill_color(layer.features[fid])))
+        if hasattr(self, 'tile_engine'):
+            self.tile_engine.invalidate_all()
+            if self.tile_engine.active():
+                self.viewport().update()
 
     def refresh_features(self, layer_id: str, feature_ids):
         """Repaint affected territories in place, retaining selection and paths."""
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
         layer = self.layers.get(layer_id)
         if layer is None:
             return
+        dirty = QRectF()
         for fid in feature_ids:
-            if fid in layer.items and fid not in self.selected_ids:
-                color = QColor(layer.style.fill_color(layer.features[fid]))
+            if fid in layer.items:
+                if fid not in self.selected_ids:
+                    color = QColor(layer.style.fill_color(layer.features[fid]))
+                    for item in layer.items[fid]:
+                        item.setBrush(color)
                 for item in layer.items[fid]:
-                    item.setBrush(color)
+                    dirty = dirty.united(item.boundingRect())
+        if not dirty.isEmpty() and hasattr(self, 'tile_engine') and self.tile_engine.active():
+            self.tile_engine.invalidate_rect(dirty.adjusted(-0.5, -0.5, 0.5, 0.5))
+            self.viewport().update()
 
     def set_political_project(self, project):
+        if self.political.project is not project:
+            self.tile_engine.clear()
+            # Two saves can share the same base but have different ownership.
+            self.lod.aggregation.clear()
+            self.political._label_signature = None
+            self.political.label_timer.stop()
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
+        prepared=getattr(project, '_prepared_display', None)
+        if prepared is not None:
+            shapes,units,coast=prepared
+            self.political.engine.feature_cache.update(shapes)
+            self.lod._unit_paths=dict(units)
+            from .lod import _COW_COAST_PATHS
+            _COW_COAST_PATHS[(project.cow.path,project.cow.reference.sha256)]=coast
+            while len(_COW_COAST_PATHS)>2:_COW_COAST_PATHS.popitem(last=False)
+            del project._prepared_display
+        if project.cow is not None and prepared is None:
+            layer=self.layers.get('ADM1')
+            if layer is not None:
+                cache=self.political.engine.feature_cache
+                base = project.cow
+                needed = base.by_id
+                if base.lazy:
+                    needed = set(project.ownership)
+                    for region in project.regions.values():
+                        needed.update(region.member_feature_ids)
+                for fid in needed:
+                    if fid not in cache and fid in base.by_id and layer.features.get(fid) is base.by_id[fid]:
+                        shape = base.shape_by_id[fid]
+                        if shape.is_valid:
+                            cache[fid] = shape
         self.political.project = project
         self.sync_politics()
         self.sync_regions()
@@ -367,6 +551,9 @@ class MapView(QGraphicsView):
             raise ValueError("Unknown map display mode")
         # A display change commits an in-flight gesture instead of losing it.
         self.finish_stroke()
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
         self.display_mode = mode
         for layer_id, layer in self.layers.items():
             for fid, items in layer.items.items():
@@ -380,12 +567,16 @@ class MapView(QGraphicsView):
                     item.setPen(pen)
                     if layer_id == "ADM0":
                         item.setBrush(QColor("#c9d4b4" if mode == "political" else layer.style.fill_color(layer.features[fid])))
+        if hasattr(self, 'tile_engine'):
+            self.tile_engine.invalidate_all()
         self.lod._opacity_key = None
         self.lod._visibility_signature = None
         self.sync_politics()
         self.political.set_visibility()
         self.sync_regions()
         self.lod.scale_changed()
+        if hasattr(self, 'tile_engine') and self.tile_engine.active():
+            self.viewport().update()
         self.display_mode_changed.emit(self.display_mode)
         return self.display_mode == mode
 
@@ -406,24 +597,91 @@ class MapView(QGraphicsView):
         return image.size()
 
     def resizeEvent(self, event):
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end()
+            self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
         super().resizeEvent(event)
         if hasattr(self, "political"):
             self.lod.scale_changed()
             self.political.update_labels()
 
+    def _begin_render_interaction(self):
+        self._render_timer.stop()
+        self._render_interacting = True
+        self.political.label_timer.stop()
+
+    def _end_render_interaction(self):
+        self._render_timer.stop()
+        had_zoom = hasattr(self, 'pan_cache') and self.pan_cache.zoom_active
+        if had_zoom:
+            self.pan_cache.end_zoom(update=False)
+        if self._render_interacting:
+            self._render_interacting = False
+            if getattr(self.lod, '_deferred_sync', False):
+                self.lod._deferred_sync = False
+                self.lod.sync()
+            if self.political._label_pending:
+                self.political.update_labels(defer=self.tile_engine.active())
+        if had_zoom or (hasattr(self, 'tile_engine') and self.tile_engine.active()):
+            self.viewport().update()
+
     def scrollContentsBy(self, dx, dy):
         super().scrollContentsBy(dx, dy)
         if hasattr(self, "political"):
-            self.lod.scale_changed()
-            self.political.update_labels(defer=True)
+            use_tiles = hasattr(self, 'tile_engine') and self.tile_engine.active()
+            self.lod.scale_changed(defer_sync=use_tiles and self._render_interacting)
+            if use_tiles:
+                # 瓦片整屏贴图仅 ~1-2ms，滚动时全视口重绘可彻底消除固定像素国名标签的拖尾残影
+                self.viewport().update()
+            if not getattr(self, 'pan_cache', None) or not (self.pan_cache.active or self.pan_cache.zoom_active):
+                self.political.update_labels(defer=True)
+
+    def paintEvent(self, event):
+        if hasattr(self, 'tile_engine') and self.tile_engine.paint(event):
+            pass
+        elif hasattr(self, 'pan_cache'):
+            self.pan_cache.paint(event, super().paintEvent)
+        else:
+            super().paintEvent(event)
+        # A slow paint/label flush must not consume the idle debounce budget and
+        # insert an expensive static repaint BETWEEN queued wheel events.
+        if self._render_interacting and self._render_timer.isActive():
+            self._render_timer.start()
 
     def scale(self, sx, sy):
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end()
+            if not getattr(self, '_wheel_updating', False):
+                self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
         super().scale(sx, sy)
         if hasattr(self, "political"):
-            self.lod.scale_changed()
+            use_tiles = hasattr(self, 'tile_engine') and self.tile_engine.active()
+            self.lod.scale_changed(defer_sync=use_tiles and getattr(self, '_wheel_updating', False))
             self.political.update_labels()
 
+    def setTransform(self, matrix, combine=False):
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end()
+            self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
+        super().setTransform(matrix,combine)
+        if hasattr(self,'lod'):self.lod.scale_changed()
+
+    def resetTransform(self):
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end()
+            self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
+        super().resetTransform()
+        if hasattr(self,'lod'):self.lod.scale_changed()
+
     def fitInView(self, *args):
+        if hasattr(self, 'pan_cache'):
+            self.pan_cache.end()
+            self.pan_cache.end_zoom(update=False)
+            self.pan_cache.end_overlay(update=False)
         super().fitInView(*args)
         if hasattr(self, "lod"):
             self.lod.scale_changed()
@@ -433,6 +691,10 @@ class MapView(QGraphicsView):
         if tool not in {"browse", "brush", "select", "erase"}:
             raise ValueError("Unknown map tool")
         self.cancel_stroke()
+        self.pan_cache.end()
+        self.pan_cache.end_zoom(update=False)
+        self.pan_cache.end_overlay(update=False)
+        self._end_render_interaction()
         self._press_position = None
         self.tool = tool
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag if tool == "browse" else QGraphicsView.DragMode.NoDrag)
@@ -440,17 +702,21 @@ class MapView(QGraphicsView):
     def cancel_stroke(self):
         if self._painting:
             self._painting = False
+            self._stroke_active = False
             self._stroke_position = None
             self._stroke_seen.clear()
             self._press_position = None
+            self.clear_stroke_preview()
             self.stroke_cancelled.emit()
 
     def finish_stroke(self):
         if self._painting:
             self._painting = False
+            self._stroke_active = False
             self._stroke_position = None
             self._stroke_seen.clear()
             self._press_position = None
+            self.clear_stroke_preview()
             self.stroke_ended.emit()
 
     def cancel_selection(self):
@@ -501,6 +767,10 @@ class MapView(QGraphicsView):
         if self._pan_position is not None:
             position = event.position().toPoint()
             delta = position - self._pan_position
+            if not delta.isNull():
+                self._begin_render_interaction()
+                if not (hasattr(self, 'tile_engine') and self.tile_engine.active()):
+                    self.pan_cache.begin()
             self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta.x())
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
             self._pan_position = position
@@ -513,11 +783,18 @@ class MapView(QGraphicsView):
         if self._press_position is not None:
             if (event.position().toPoint() - self._press_position).manhattanLength() >= QApplication.startDragDistance():
                 self._dragged = True
+                if self.tool == 'browse':
+                    self._begin_render_interaction()
+                    if not (hasattr(self, 'tile_engine') and self.tile_engine.active()):
+                        self.pan_cache.begin()
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
         if self._pan_position is not None and event.button() == self._pan_button:
             self._pan_position = self._pan_button = None
+            self.pan_cache.end()
+            self._end_render_interaction()
+            self.political.update_labels(defer=self.tile_engine.active())
             event.accept()
             return
         if self._painting and event.button() == Qt.MouseButton.LeftButton:
@@ -530,6 +807,9 @@ class MapView(QGraphicsView):
                  < QApplication.startDragDistance())
         self._press_position = None
         super().mouseReleaseEvent(event)
+        self.pan_cache.end()
+        self._end_render_interaction()
+        if not click: self.political.update_labels(defer=self.tile_engine.active())
         if click:
             feature = self.feature_at(self.mapToScene(event.position().toPoint()))
             modifiers = event.modifiers()
@@ -547,6 +827,9 @@ class MapView(QGraphicsView):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
+            self.pan_cache.end()
+            self._end_render_interaction()
+            self._pan_position = self._pan_button = self._press_position = None
             self.cancel_stroke()
             self.select_feature(None)
             event.accept()
@@ -564,10 +847,24 @@ class MapView(QGraphicsView):
             super().keyReleaseEvent(event)
 
     def focusOutEvent(self, event):
+        self.pan_cache.end()
+        self._end_render_interaction()
         self.cancel_stroke()
         self._space_down = False
         self._pan_position = self._pan_button = self._press_position = None
         super().focusOutEvent(event)
+
+    def closeEvent(self, event):
+        # MainWindow performs responsive cancellation before closing child views.
+        # Standalone map widgets (tests/embedders) also own their worker lifetime.
+        if self.window() is self:
+            self.lod.aggregation.stop()
+            self.lod.coast_render.stop()
+        if hasattr(self, 'tile_engine'):
+            self.tile_engine.clear()
+        self.pan_cache.end()
+        self._end_render_interaction()
+        super().closeEvent(event)
 
     def fit_world(self):
         self.cancel_stroke()
@@ -588,6 +885,11 @@ class MapView(QGraphicsView):
         if not delta:
             event.ignore()
             return
+        use_tiles = hasattr(self, 'tile_engine') and self.tile_engine.active()
+        self._begin_render_interaction()
+        self._render_timer.start()
+        if not use_tiles:
+            self.pan_cache.begin_zoom()
         self._wheel_updating = True
         target = max(0.5, min(40.0, self._zoom * 1.2 ** (max(-1200, min(1200, delta)) / 120)))
         position = event.position().toPoint()
@@ -599,5 +901,7 @@ class MapView(QGraphicsView):
         self._zoom = target
         self._wheel_updating = False
         self.political.update_labels(defer=True)
-        self.lod.scale_changed()
+        self.lod.scale_changed(defer_sync=use_tiles)
+        if use_tiles:
+            self.viewport().update()
         event.accept()

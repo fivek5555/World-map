@@ -2,7 +2,8 @@
 from dataclasses import dataclass
 from math import atan2, cos, degrees, hypot, pi, sin, sqrt
 
-from shapely import prepare
+import numpy as np
+from shapely import contains_xy, prepare
 from shapely.geometry import LineString, Point
 
 
@@ -46,12 +47,12 @@ def analyze_component(polygon):
     left,bottom,right,top=polygon.bounds
     width,height=right-left,top-bottom
     prepare(polygon)
-    samples=[]
-    for row in range(17):
-        y=bottom+height*(row+.5)/17
-        for column in range(23):
-            x=left+width*(column+.5)/23
-            if polygon.contains(Point(x,y)): samples.append((x,y))
+    ys = bottom + height * (np.arange(17, dtype=np.float64) + 0.5) / 17.0
+    xs = left + width * (np.arange(23, dtype=np.float64) + 0.5) / 23.0
+    gx, gy = np.meshgrid(xs, ys)
+    fx, fy = gx.ravel(), gy.ravel()
+    mask = contains_xy(polygon, fx, fy)
+    samples = list(zip(fx[mask].tolist(), fy[mask].tolist()))
     if len(samples)>=8:
         x=sum(p[0] for p in samples)/len(samples)
         y=sum(p[1] for p in samples)/len(samples)

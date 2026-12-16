@@ -101,6 +101,9 @@ class ReferenceOverlay:
                 item.setVisible(layer.visible and layer.transform is not None)
                 if layer.transform:
                     item.setTransform(reference_transform(layer))
+        tile_engine = getattr(self.view, 'tile_engine', None)
+        if tile_engine is not None and tile_engine.active():
+            self.view.viewport().update()
 
     def paint(self, painter, stack):
         for layer in self.layers:

@@ -64,6 +64,8 @@ class CountryPanel(QDockWidget):
         self.assign_button.clicked.connect(self.assign_requested)
         self.clear_button.clicked.connect(self.clear_requested)
         self.countries.currentItemChanged.connect(self._current_changed)
+        self._list_snapshot = None
+        self._swatch_cache = {}
 
     def _current_changed(self,current,previous):
         self.current_changed.emit(current.data(Qt.ItemDataRole.UserRole) if current else None)
@@ -73,22 +75,45 @@ class CountryPanel(QDockWidget):
         self.assign_button.setEnabled(ready and has_country and selected_count>0)
         self.clear_button.setEnabled(ready and selected_count>0)
 
+    def _swatch_icon(self, color):
+        icon = self._swatch_cache.get(color)
+        if icon is None:
+            swatch = QPixmap(16, 16)
+            swatch.fill(QColor(color))
+            icon = QIcon(swatch)
+            self._swatch_cache[color] = icon
+        return icon
+
     def refresh(self,editor,ready,selected_count=0):
         project=editor.project
         counts=project.counts()
-        self.countries.blockSignals(True)
-        self.countries.clear()
-        for country in project.countries.values():
-            item=QListWidgetItem(f"{country.name}  ·  {counts[country.country_id]} 区")
-            item.setData(Qt.ItemDataRole.UserRole,country.country_id)
-            item.setToolTip(f"{country.name}\n{country.color}\n{country.country_id}")
-            swatch=QPixmap(16,16)
-            swatch.fill(QColor(country.color))
-            item.setIcon(QIcon(swatch))
-            self.countries.addItem(item)
-            if country.country_id == project.current_country_id:
-                self.countries.setCurrentItem(item)
-        self.countries.blockSignals(False)
+        snapshot=tuple((c.country_id, c.name, c.color, counts[c.country_id]) for c in project.countries.values())
+        if snapshot != self._list_snapshot:
+            self._list_snapshot = snapshot
+            self.countries.blockSignals(True)
+            self.countries.clear()
+            for country_id, name, color, count in snapshot:
+                item=QListWidgetItem(f"{name}  ·  {count} 区")
+                item.setData(Qt.ItemDataRole.UserRole,country_id)
+                item.setToolTip(f"{name}\n{color}\n{country_id}")
+                item.setIcon(self._swatch_icon(color))
+                self.countries.addItem(item)
+                if country_id == project.current_country_id:
+                    self.countries.setCurrentItem(item)
+            self.countries.blockSignals(False)
+        else:
+            current_item = self.countries.currentItem()
+            current_id = current_item.data(Qt.ItemDataRole.UserRole) if current_item else None
+            if current_id != project.current_country_id:
+                self.countries.blockSignals(True)
+                matched = None
+                for row in range(self.countries.count()):
+                    it = self.countries.item(row)
+                    if it.data(Qt.ItemDataRole.UserRole) == project.current_country_id:
+                        matched = it
+                        break
+                self.countries.setCurrentItem(matched)
+                self.countries.blockSignals(False)
         current=project.countries.get(project.current_country_id)
         self.active.setText(f"当前国家：{current.name}" if current else "当前国家：未选择")
         self.summary.setText(f"{len(project.countries)} 个国家 · {len(project.ownership)} 个已归属地块\n领土数量按当前数据集地块计数")

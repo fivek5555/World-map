@@ -1,3 +1,3 @@
-"""WorldForge v0.10.0: historical geography and political map labels."""
+"""WorldForge political map editor."""
 
-__version__ = "0.10.0"
+__version__ = "0.10.3"

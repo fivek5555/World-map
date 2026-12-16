@@ -5,9 +5,9 @@ from math import sqrt, hypot, ceil
 from unicodedata import combining
 
 from PySide6.QtCore import QPointF,QRectF,Qt,QTimer
-from PySide6.QtGui import QColor,QFont,QFontMetricsF,QPainterPath,QPen,QTransform
+from PySide6.QtGui import QColor,QFont,QFontMetricsF,QPainter,QPainterPath,QPen,QPixmap,QTransform
 from PySide6.QtWidgets import QGraphicsItem,QGraphicsPathItem
-from shapely import clip_by_rect, STRtree
+from shapely import clip_by_rect, prepare, simplify, STRtree
 from shapely.geometry import box, Point
 
 from .political_geometry import PoliticalGeometry, polygon_parts
@@ -42,26 +42,65 @@ def geometry_path(geometry):
 def border_pen():
     pen=QPen(QColor('#31434a'),1.6)
     pen.setCosmetic(True)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    pen.setJoinStyle(Qt.PenJoinStyle.BevelJoin)
     return pen
 
 
 def label_pen():
     pen=QPen(QColor('#fffdf2'),3)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    pen.setJoinStyle(Qt.PenJoinStyle.BevelJoin)
     pen.setCosmetic(True)
     return pen
 
 
 class CountryLabelItem(QGraphicsPathItem):
     """Paint the halo behind the glyph fill, so narrow CJK strokes stay legible."""
+    def __init__(self, path=None):
+        super().__init__(path) if path is not None else super().__init__()
+        self._cache_pixmap = None
+        self._cache_origin = QPointF()
+        self._cache_dpr = 0.0
+
+    def setPath(self, path):
+        self._cache_pixmap = None
+        super().setPath(path)
+
     def paint(self,painter,option,widget=None):
-        painter.setPen(label_pen())
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(self.path())
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor('#1c2c35'))
-        painter.drawPath(self.path())
+        path = self.path()
+        if path.isEmpty():
+            return
+        dev = painter.device()
+        dpr = max(1.0, float(dev.devicePixelRatioF())) if dev is not None and hasattr(dev, 'devicePixelRatioF') else 1.0
+        if self._cache_pixmap is None or abs(self._cache_dpr - dpr) > 1e-3:
+            bounds = path.boundingRect().adjusted(-4, -4, 4, 4)
+            pw = ceil(bounds.width() * dpr)
+            ph = ceil(bounds.height() * dpr)
+            if 0 < pw <= 2048 and 0 < ph <= 2048:
+                pm = QPixmap(pw, ph)
+                pm.fill(Qt.GlobalColor.transparent)
+                pm.setDevicePixelRatio(dpr)
+                p = QPainter(pm)
+                p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                p.translate(-bounds.topLeft())
+                p.setPen(label_pen())
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPath(path)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor('#1c2c35'))
+                p.drawPath(path)
+                p.end()
+                self._cache_pixmap = pm
+                self._cache_origin = bounds.topLeft()
+                self._cache_dpr = dpr
+            else:
+                painter.setPen(label_pen())
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawPath(path)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor('#1c2c35'))
+                painter.drawPath(path)
+                return
+        painter.drawPixmap(self._cache_origin, self._cache_pixmap)
 
 
 @dataclass
@@ -90,6 +129,7 @@ class PoliticalOverlay:
         self._foreign_key=None
         self.foreign_tree=None
         self._label_signature=None
+        self._legacy_dirty=False
         self.engine=PoliticalGeometry({})
         self.fill_items={}
         self.label_items={}
@@ -133,6 +173,7 @@ class PoliticalOverlay:
         self.word_paths.clear()
         self.engine=PoliticalGeometry(features)
         self._label_signature=None
+        self._legacy_dirty=False
         self.project=None
         self.border_item.setPath(QPainterPath())
         self.border_item.setVisible(False)
@@ -141,20 +182,13 @@ class PoliticalOverlay:
         layer=self.view.layers.get('ADM1')
         return bool((self.view.display_mode=='political' or getattr(self.view, 'lod', None) and self.view.lod.enabled) and layer and layer.visible and layer.ready and self.project is not None)
 
-    def sync(self):
-        if self.project is None: return
-        changed=self.engine.sync(self.project)
-        if changed:
-            self.layout_cache.clear()
-            for cid in changed:
-                self.component_metrics.pop(cid,None)
-            for key in [key for key in self.territory_routes if key[0] in changed]:
-                self.territory_routes.pop(key)
+    def _sync_legacy_items(self, changed=None):
+        """仅在非 LOD 模式下按需同步旧版国家填充与国界图元，避免与 DetailController 重复构建。"""
+        if changed is None:
+            changed = set(self.engine.countries)
         for cid in set(self.fill_items)-set(self.engine.countries):
             self.view.scene().removeItem(self.fill_items.pop(cid))
             self.paths.pop(cid,None)
-            label=self.label_items.pop(cid,None)
-            if label: self.view.scene().removeItem(label)
         for cid,shape in self.engine.countries.items():
             if cid in changed or cid not in self.paths:
                 self.paths[cid]=geometry_path(shape.geometry)
@@ -166,15 +200,40 @@ class PoliticalOverlay:
             elif cid in changed:
                 item.setPath(self.paths[cid])
             item.setBrush(QColor(self.project.countries[cid].color))
-        if changed:
+        if changed or self._legacy_dirty:
             self.border_item.setPath(geometry_path(self.engine.boundary))
+        self._legacy_dirty=False
+
+    def sync(self):
+        if self.project is None: return
+        changed=self.engine.sync(self.project)
+        if changed:
+            self.layout_cache.clear()
+            for cid in changed:
+                self.component_metrics.pop(cid,None)
+            for key in [key for key in self.territory_routes if key[0] in changed]:
+                self.territory_routes.pop(key)
+        for cid in set(self.label_items)-set(self.engine.countries):
+            label=self.label_items.pop(cid,None)
+            if label: self.view.scene().removeItem(label)
+        detail=getattr(self.view, 'lod', None)
+        if detail and detail.active() and len(self.engine.features) > 200:
+            if changed:
+                self._legacy_dirty=True
+        else:
+            self._sync_legacy_items(None if self._legacy_dirty else changed)
         self.set_visibility()
 
     def set_visibility(self):
         detail=getattr(self.view, 'lod', None)
         active=self.active() and not (detail and detail.active())
-        self.border_item.setVisible(active)
-        for item in self.fill_items.values(): item.setVisible(active)
+        if active and self._legacy_dirty and self.project is not None:
+            self._sync_legacy_items(None)
+        if self.border_item.isVisible() != active:
+            self.border_item.setVisible(active)
+        for item in self.fill_items.values():
+            if item.isVisible() != active:
+                item.setVisible(active)
         self.update_labels()
         if getattr(self.view, "lod", None): self.view.lod.visibility()
 
@@ -267,6 +326,7 @@ class PoliticalOverlay:
 
     def _strategic_placement(self,shape,index,component,name,source,scale,viewport,occupied,visible_area):
         if len(name)<2: return None
+        prepare(component)
         key=(shape.country_id,index)
         cached=self.territory_routes.get(key)
         if cached is None or cached[0] is not shape:
@@ -278,24 +338,29 @@ class PoliticalOverlay:
         glyphs=self._glyphs(name)
         if len(glyphs)<2: return None
         max_size=min(56,max(12,int(sqrt(visible_area)*scale*.32)))
-        for size in range(max_size,11,-2):
+        available=route.span*scale*.76
+        # 先按字号外框宽度估算上限，避免把明显放不下的超大字号送进多层循环。
+        budget=[0]
+        max_attempts=260
+
+        def try_size(size):
             metrics=[self._glyph_path(character,size) for character in glyphs]
             advances=[advance for _,advance in metrics]
             base=sum(advances)
-            available=route.span*scale*.76
-            if base>available: continue
+            if base>available: return None
             # Prefer a gentle bend when the center route supports one. For a
             # straight fallback, try wider spacing first so names can span a
             # long, continuous mainland without increasing glyph rotation.
             for curved in (True,False) if route.curved else (False,):
-                spacings=(.55,.35,.18,.85,1.15) if curved else (1.15,.85,.55,.35,.18)
+                spacings=(.55,.22) if curved else (.95,.45,.18)
                 for spacing in spacings:
                     gap=min(size*spacing,max(size*.08,(available-base)/(len(glyphs)-1)))
                     length=base+gap*(len(glyphs)-1)
                     if length>available+1: continue
-                    for along_shift in (0.0,route.span*.08,-route.span*.08,
-                                        route.span*.16,-route.span*.16):
-                        for side_shift in (0.0,-route.span*.035,route.span*.035):
+                    for side_shift in (0.0,-route.span*.035,route.span*.035):
+                        for along_shift in (0.0,route.span*.08,-route.span*.08):
+                            if budget[0]>=max_attempts: return None
+                            budget[0]+=1
                             path=QPainterPath()
                             offset=-length/2
                             centers=[]
@@ -336,6 +401,19 @@ class PoliticalOverlay:
                                     return whole
                             return LabelPlacement(shape.country_id,path,anchor,pixel,pixel_box,size,
                                                   'curve' if curved else 'axis',tuple(centers),tuple(angles))
+            return None
+
+        # 粗步进（-4）快速找到可放下的最大字号区间，命中后再向上微调 +2。
+        sizes=list(range(max_size,11,-4))
+        if sizes and sizes[-1]>12: sizes.append(12)
+        for size in sizes:
+            if budget[0]>=max_attempts: break
+            hit=try_size(size)
+            if hit is not None:
+                if size+2<=max_size:
+                    better=try_size(size+2)
+                    if better is not None: return better
+                return hit
         return self._straight_word_placement(shape,index,component,name,route,
                     source,scale,viewport,occupied,visible_area)
 
@@ -374,11 +452,17 @@ class PoliticalOverlay:
         for shape in self.engine.countries.values():
             metrics=self.component_metrics.get(shape.country_id)
             if metrics is None or metrics[0] is not shape:
-                metrics=(shape,tuple((component.bounds,component.area) for component in shape.components))
+                # 预缓存组件包围盒、面积及仅用于出屏面积估算的轻量简化几何，避免每次缩放对几万顶点做 clip_by_rect。
+                entries=[]
+                for component in shape.components:
+                    clip_geom=(simplify(component,0.03,preserve_topology=False)
+                               if len(component.exterior.coords)>600 else component)
+                    entries.append((component.bounds,component.area,clip_geom))
+                metrics=(shape,tuple(entries))
                 self.component_metrics[shape.country_id]=metrics
             components=[]
             for index,component in enumerate(shape.components):
-                (left,bottom,right,top),whole_area=metrics[1][index]
+                (left,bottom,right,top),whole_area,clip_geom=metrics[1][index]
                 bounds=QRectF(left,-top,right-left,top-bottom)
                 if not bounds.intersects(source): continue
                 if whole_area*scale*scale<12: continue
@@ -388,9 +472,12 @@ class PoliticalOverlay:
                 if source.contains(bounds):
                     components.append((whole_area,index,component,(component,)))
                     continue
-                clipped=clip_by_rect(component,*geographic_view.bounds)
-                if not clipped.is_valid: clipped=component.intersection(geographic_view)
+                clipped=clip_by_rect(clip_geom,*geographic_view.bounds)
+                if clipped.is_empty: continue
                 parts=polygon_parts(clipped)
+                if not parts:
+                    clipped=component.intersection(geographic_view)
+                    parts=polygon_parts(clipped)
                 if parts: components.append((sum(p.area for p in parts),index,component,parts))
             if components:
                 components.sort(key=lambda entry:(-entry[0],entry[1]))
@@ -468,6 +555,12 @@ class PoliticalOverlay:
 
     def update_labels(self, *, defer=False):
         if getattr(self.view, '_wheel_updating', False): return
+        if defer and getattr(self.view, '_render_interacting', False):
+            # Keep existing passive labels anchored to their territory while the
+            # camera moves. Reflow once at rest, not every 80ms during slow frames.
+            self.label_timer.stop()
+            self._label_pending = True
+            return
         if not self.labels_visible():
             self.label_timer.stop()
             self._label_signature=None
@@ -511,3 +604,6 @@ class PoliticalOverlay:
             item.setData(0,placement.country_id)
             item.setData(2,placement.font_size)
             item.setVisible(True)
+        tile_engine=getattr(self.view,'tile_engine',None)
+        if tile_engine is not None and tile_engine.active():
+            self.view.viewport().update()

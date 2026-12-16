@@ -352,8 +352,8 @@ class HistoricalUITests(HistoricalFixture, unittest.TestCase):
         self.assertFalse(window.editor.dirty)
         with patch.object(QMessageBox,'question',return_value=QMessageBox.StandardButton.Cancel):
             self.assertFalse(window._confirm_geography_workspaces())
-        self.assertIs(window.editor,dirty_editor)
-        self.assertTrue(window.editor.dirty)
+        self.assertIsNot(window.editor,dirty_editor)  # Cancelling exit keeps the current scene active.
+        self.assertTrue(dirty_editor.dirty)
 
 
 class RealHistoricalCaseTests(unittest.TestCase):

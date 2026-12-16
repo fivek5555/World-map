@@ -23,8 +23,9 @@ class HistoricalLODTests(unittest.TestCase):
         self.window.lod_selector.setCurrentIndex(0)
         context = self.view.context
         before = (context.geometry_builds,context.region_builds,context.political_builds,self.view.lod.rebuilds)
+        home=self.view.transform().m11()/self.view.lod.effective_scale()
         for scale, level in ((1,0),(4.1,1),(3.6,1),(3.1,0),(12.2,2),(10,2),(9.5,1),(1,0)):
-            self.view.setTransform(QTransform.fromScale(scale,scale))
+            self.view.setTransform(QTransform.fromScale(home*scale,home*scale))
             self.view.lod.scale_changed()
             self.assertEqual(self.view.lod.level,level)
             self.assertEqual(context.level,level)

@@ -18,3 +18,10 @@ data/**/*.dbf
 data/**/*.prj
 data/**/*.cpg
 data/**/*.gpkg
+
+# Private workspaces and local save backups (never include in a source archive)
+/cundang/
+/1949修订版.json
+/worldforge-workspaces.json
+/*.worldforge.json
+*.bak

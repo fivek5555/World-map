@@ -1,20 +1,172 @@
 """Display-only detail controller. Exact indexed feature paths remain untouched."""
-from math import hypot
-from PySide6.QtCore import Qt
+from math import ceil, floor, hypot
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainterPath, QPen
-from PySide6.QtWidgets import QGraphicsPathItem
-from shapely import union_all, prepare
-from shapely.geometry import box, Point
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem
+from shapely import STRtree, clip_by_rect, simplify, union_all
+from shapely.geometry import GeometryCollection, MultiPolygon, box, Point
 from .political_geometry import PoliticalGeometry
 from .political_view import geometry_path, border_pen
 from collections import OrderedDict
 
 # Process-only exact coast paths; file content SHA is verified by COW before reuse.
 _COW_COAST_PATHS=OrderedDict()
+_LOD_SIMPLIFY_MIN_ELEMENTS = 800
+_BORDER_TILE_MIN_ELEMENTS = 2000
+_BORDER_TILE_DEGREES = 10
+
+
+def _line_parts(geom):
+    if geom.is_empty:
+        return ()
+    gt = geom.geom_type
+    if gt in {'LineString', 'LinearRing'}:
+        return (geom,)
+    if hasattr(geom, 'geoms'):
+        out = []
+        for g in geom.geoms:
+            out.extend(_line_parts(g))
+        return tuple(out)
+    return ()
+
+
+def _build_country_display_paths(shape, exact_path):
+    """为大型国家填充生成过滤微岛的 LOD0/LOD1 屏幕显示路径；item.path() 始终保留精确路径供导出。"""
+    if exact_path.elementCount() < _LOD_SIMPLIFY_MIN_ELEMENTS:
+        return {}
+    parts = shape.components
+    lod0_parts = [p for p in parts if p.area >= 0.02] or list(parts)
+    lod1_parts = [p for p in parts if p.area >= 0.002] or list(parts)
+    p0 = geometry_path(simplify(MultiPolygon(lod0_parts), 0.10, preserve_topology=False))
+    p1 = geometry_path(simplify(MultiPolygon(lod1_parts), 0.02, preserve_topology=False))
+    return {0: p0 if not p0.isEmpty() else exact_path, 1: p1 if not p1.isEmpty() else exact_path}
+
+
+def _build_border_lod0_path(shape, exact_path):
+    """为大型国家国界生成过滤微岛的 LOD0 屏幕路径，大幅减少世界全览描边开销。"""
+    if exact_path.elementCount() < _LOD_SIMPLIFY_MIN_ELEMENTS:
+        return None
+    parts = [p for p in shape.components if p.area >= 0.02] or list(shape.components)
+    lines = [simplify(p.boundary, 0.10, preserve_topology=False) for p in parts]
+    p0 = geometry_path(GeometryCollection(lines))
+    return p0 if not p0.isEmpty() else exact_path
+
+
+class OnDemandBorderIndex:
+    """大型国家国界 10° 按需空间裁切缓存；线几何 clip_by_rect 无人工边框，避免近景重画千里之外国界。"""
+    def __init__(self, shape):
+        minx, miny, maxx, maxy = shape.geometry.bounds
+        self.country_rect = QRectF(minx - 0.5, -maxy - 0.5, (maxx - minx) + 1.0, (maxy - miny) + 1.0)
+        parts_l1 = [p for p in shape.components if p.area >= 0.002] or list(shape.components)
+        self.lines_exact = _line_parts(shape.boundary)
+        self.bounds_exact = tuple(g.bounds for g in self.lines_exact)
+        self.index_exact = STRtree(self.lines_exact) if self.lines_exact else None
+        self.lines_l1 = tuple(l for p in parts_l1 for l in _line_parts(p.boundary))
+        self.bounds_l1 = tuple(g.bounds for g in self.lines_l1)
+        self.index_l1 = STRtree(self.lines_l1) if self.lines_l1 else None
+        self.cache = OrderedDict()
+
+    def get_tile(self, level, gx, gy):
+        key = (level, gx, gy)
+        cached = self.cache.get(key)
+        if cached is not None:
+            self.cache.move_to_end(key)
+            return cached
+        idx = self.index_l1 if level == 1 else self.index_exact
+        lines = self.lines_l1 if level == 1 else self.lines_exact
+        bounds = self.bounds_l1 if level == 1 else self.bounds_exact
+        if idx is None:
+            self.cache[key] = None
+            return None
+        x = gx * _BORDER_TILE_DEGREES
+        y = gy * _BORDER_TILE_DEGREES
+        # 少量 padding（0.25°）确保格边界处拐角连接不断裂，线裁切本身不产生人工矩形边。
+        xmin, ymin, xmax, ymax = x - 0.25, y - 0.25, x + _BORDER_TILE_DEGREES + 0.25, min(90.0, y + _BORDER_TILE_DEGREES + 0.25)
+        cands = idx.query(box(xmin, ymin, xmax, ymax), predicate='intersects')
+        if not len(cands):
+            result = None
+        else:
+            pieces = []
+            for raw_i in cands:
+                i = int(raw_i)
+                g = lines[i]
+                bx0, by0, bx1, by1 = bounds[i]
+                if bx0 >= xmin and bx1 <= xmax and by0 >= ymin and by1 <= ymax:
+                    clipped = g
+                else:
+                    clipped = clip_by_rect(g, xmin, ymin, xmax, ymax)
+                if clipped.is_empty:
+                    continue
+                if level == 1:
+                    clipped = simplify(clipped, 0.02, preserve_topology=False)
+                if not clipped.is_empty:
+                    pieces.append(clipped)
+            if not pieces:
+                result = None
+            else:
+                path = geometry_path(GeometryCollection(pieces))
+                result = path if not path.isEmpty() else None
+        self.cache[key] = result
+        while len(self.cache) > 128:
+            self.cache.popitem(last=False)
+        return result
+
+
+class BorderLODItem(QGraphicsPathItem):
+    """国家边界专用屏幕绘制项：LOD0 轻量路径，LOD1/2 大国按视口 15° 格按需裁线，导出仍用 self.path()。"""
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.lod0_path = None
+        self.lod1_path = None
+        self.tile_index = None
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemUsesExtendedStyleOption)
+
+    def paint(self, painter, option, widget=None):
+        lod = getattr(self.view, 'lod', None)
+        level = lod.level if lod is not None else 2
+        if level == 0 and self.lod0_path is not None:
+            painter.setPen(self.pen())
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(self.lod0_path)
+            return
+        if self.tile_index is not None and level in (1, 2):
+            exposed = option.exposedRect
+            if not exposed.intersects(self.tile_index.country_rect):
+                return
+            gx0 = max(-18, floor(exposed.left() / _BORDER_TILE_DEGREES))
+            gx1 = min(17, ceil(exposed.right() / _BORDER_TILE_DEGREES) - 1)
+            gy0 = max(-9, floor(-exposed.bottom() / _BORDER_TILE_DEGREES))
+            gy1 = min(8, ceil(-exposed.top() / _BORDER_TILE_DEGREES) - 1)
+            painter.setPen(self.pen())
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            for gx in range(gx0, gx1 + 1):
+                for gy in range(gy0, gy1 + 1):
+                    tile_path = self.tile_index.get_tile(level, gx, gy)
+                    if tile_path is not None:
+                        painter.drawPath(tile_path)
+            return
+        if level == 1 and self.lod1_path is not None:
+            painter.setPen(self.pen())
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(self.lod1_path)
+            return
+        super().paint(painter, option, widget)
+
+
+def _feature_items_path(items):
+    """复用已有 FeatureItem 精确路径作为单元边界，避免重复 Shapely 构图。"""
+    if len(items) == 1:
+        return items[0].path()
+    path = QPainterPath()
+    path.setFillRule(Qt.FillRule.OddEvenFill)
+    for item in items:
+        path.addPath(item.path())
+    return path
 
 
 class DetailPolicy:
-    up = (4.0, 12.0)  # logical pixels per scene degree
+    up = (4.0, 12.0)  # zoom relative to full-world fit; independent of viewport/DPI
     down = (3.2, 9.6)
 
     def __init__(self):
@@ -30,6 +182,26 @@ class DetailPolicy:
         return self.level
 
 
+class LODPathItem(QGraphicsPathItem):
+    """屏幕绘制按 LOD 级别选择轻量路径；item.path() 始终保留精确路径供导出。"""
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.display_paths = {}
+
+    def paint(self, painter, option, widget=None):
+        if self.display_paths:
+            lod = getattr(self.view, 'lod', None)
+            if lod is not None:
+                alt = self.display_paths.get(lod.level)
+                if alt is not None:
+                    painter.setPen(self.pen())
+                    painter.setBrush(self.brush())
+                    painter.drawPath(alt)
+                    return
+        super().paint(painter, option, widget)
+
+
 class FeatureItem(QGraphicsPathItem):
     def __init__(self, path, view, fid):
         super().__init__(path)
@@ -40,8 +212,9 @@ class FeatureItem(QGraphicsPathItem):
         if lod and lod.active():
             if self.data(1) != 'ADM1': return
             selected = self.fid in self.view.selected_ids
-            if self.view.region_mode and self.fid in lod.grouped and selected: return
-            if not selected and lod.level != 2: return
+            preview = self.fid in getattr(self.view, '_stroke_preview_ids', ())
+            if not preview and self.view.region_mode and self.fid in lod.grouped and selected: return
+            if not selected and not preview and lod.level != 2: return
             super().paint(painter, option, widget)
             return
         super().paint(painter, option, widget)
@@ -60,11 +233,16 @@ class RegionItem(QGraphicsPathItem):
 class DetailController:
     def __init__(self, view):
         self.view = view
+        from .visual_cluster_view import VisualClusterOverlay
+        self.aggregation=VisualClusterOverlay(self)
+        from .coast_render import CoastOverlay
+        self.coast_render = CoastOverlay(self)
         self.enabled = True
         self.policy = DetailPolicy()
         self.items = {}
         self.region_cache = {}
         self.country_cache = {}
+        self.border_cache = {}
         self.boundary_paths = {}
         self._boundary = None
         self.grouped = set()
@@ -75,20 +253,30 @@ class DetailController:
         self._selection = None
         self.rebuilds = 0
         self._opacity_key = None
+        self._visible_source_ids = set()
         self._hit_items = []
         self._pen_selection = set()
+        self._cow_units_pending = None
+        self._deferred_sync = False
         self.fine_pen = QPen(QColor('#52675e'),.55)
         self.fine_pen.setCosmetic(True)
         self.highlight_pen = QPen(QColor('#b45309'),1.5)
         self.highlight_pen.setCosmetic(True)
+        self.unit_pen = QPen(QColor('#657882'),.9)
+        self.unit_pen.setCosmetic(True)
+        self.border_line_pen = border_pen()
+        self.no_pen = QPen(Qt.PenStyle.NoPen)
         self._visibility_signature = None
 
     def reset(self):
         """Release references to the removed dataset before a new layer loads."""
         for item in self.items.values(): self.view.scene().removeItem(item)
         self.items.clear()
+        self.aggregation.clear()
+        self.coast_render.clear()
         self.region_cache.clear()
         self.country_cache.clear()
+        self.border_cache.clear()
         self.boundary_paths.clear()
         self.coast_cache.clear()
         if hasattr(self,'_unit_paths'):self._unit_paths.clear()
@@ -98,10 +286,14 @@ class DetailController:
         self._boundary = self._coast_key = self._fine_key = None
         self._signature = self._selection = self._opacity_key = None
         self._visibility_signature = None
+        self._cow_units_pending = None
         self._pen_selection.clear()
+        self._visible_source_ids.clear()
         for layer in self.view.layers.values():
             for items in layer.items.values():
-                for item in items: item.setOpacity(1)
+                for item in items:
+                    item.setOpacity(1)
+                    item.setVisible(layer.visible)
 
     @property
     def level(self): return self.policy.level
@@ -112,7 +304,16 @@ class DetailController:
 
     def item(self, key, z):
         if key not in self.items:
-            item = QGraphicsPathItem()
+            from .coast_render import CoastItem
+            if key == 'coast':
+                item = CoastItem()
+                item.view = self.view
+            elif key.startswith('border:'):
+                item = BorderLODItem(self.view)
+            elif key.startswith('country:'):
+                item = LODPathItem(self.view)
+            else:
+                item = QGraphicsPathItem()
             item.setData(1, 'LOD')
             item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
             item.setAcceptHoverEvents(False)
@@ -121,25 +322,81 @@ class DetailController:
             self.items[key] = item
         return self.items[key]
 
-    def scale_changed(self):
-        transform = self.view.viewportTransform()
+    def effective_scale(self):
+        transform=self.view.viewportTransform()
+        rect=self.view.sceneRect();viewport=self.view.viewport()
+        home=min(max(1,viewport.width()-4)/max(1,rect.width()),
+                 max(1,viewport.height()-4)/max(1,rect.height()))
+        return hypot(transform.m11(),transform.m12())/max(home,1e-9)
+
+    def scale_changed(self, *, defer_sync=False):
         previous = self.level
-        self.policy.update(hypot(transform.m11(), transform.m12()))
+        self.policy.update(self.effective_scale())
         if previous != self.level:
-            self.sync()
+            if defer_sync:
+                self._deferred_sync = True
+            else:
+                self._deferred_sync = False
+                self.sync()
         self.view.context.sync()
         if hasattr(self.view, 'lod_changed'):
             self.view.lod_changed.emit(self.level)
 
+    def _ensure_cow_units(self):
+        """大数据集的 COW 单元边界图元延迟到进入 LOD2 或导出时再构建，加快打开存档速度。"""
+        pending = self._cow_units_pending
+        if pending is None:
+            return
+        layer, unit_ids = pending
+        if self.view.layers.get('ADM1') is not layer:
+            self._cow_units_pending = None
+            return
+        self._cow_units_pending = None
+        if not hasattr(self, '_unit_paths'):
+            self._unit_paths = {}
+        for fid in set(self._unit_paths) - set(layer.features):
+            self._unit_paths.pop(fid)
+        for stale in [key for key in self.items if key.startswith('unit:') and key[5:] not in unit_ids]:
+            self.view.scene().removeItem(self.items.pop(stale))
+        unit_pen = self.unit_pen
+        for fid in sorted(unit_ids):
+            feature = layer.features[fid]
+            key = 'unit:' + fid
+            fresh = key not in self.items
+            item = self.item(key, 13)
+            if fresh or item.data(7) is not feature:
+                cached = self._unit_paths.get(fid)
+                if cached is not None and cached[0] is feature:
+                    unit_path = cached[1]
+                elif fid in layer.items and layer.items[fid]:
+                    unit_path = _feature_items_path(layer.items[fid])
+                    self._unit_paths[fid] = (feature, unit_path)
+                else:
+                    unit_path = geometry_path(self.view.political.engine.feature_geometry(fid).boundary)
+                    self._unit_paths[fid] = (feature, unit_path)
+                item.setPath(unit_path)
+                item.setData(7, feature)
+                item.setPen(unit_pen)
+                item.setBrush(Qt.BrushStyle.NoBrush)
+        self._visibility_signature = None
+
     def sync(self):
+        previous=self.level
+        self.policy.update(self.effective_scale())
+        if previous!=self.level:self.view.lod_changed.emit(self.level)
         if not self.active():
             self._visibility_signature = None
             if self._opacity_key is not None:
                 for layer in self.view.layers.values():
                     for items in layer.items.values():
-                        for item in items: item.setOpacity(1)
+                        for item in items:
+                            item.setOpacity(1)
+                            item.setVisible(layer.visible)
                 self._opacity_key = None
-            for item in self.items.values(): item.setVisible(False)
+                self._visible_source_ids.clear()
+            for item in self.items.values():
+                if item.isVisible():
+                    item.setVisible(False)
             self.view.context.sync()
             return
         view = self.view
@@ -147,12 +404,20 @@ class DetailController:
         project = view.political.project
         engine = view.political.engine
         engine.sync(project)
+        if project.custom_features is not None and project.cow is None:self.aggregation.clear()
+        if self.level==1 and (project.custom_features is None or project.cow is not None):
+            self.aggregation.ensure(tuple(layer.features.values()),project)
         signature = (id(layer.features), tuple(sorted(project.ownership.items())),
                      tuple(sorted((cid,c.color) for cid,c in project.countries.items())),
                      tuple(sorted((key,r.member_feature_ids) for key,r in project.regions.items())))
+        tile_engine = getattr(view, 'tile_engine', None)
+        tiles_active = bool(tile_engine is not None and tile_engine.active())
         if signature != self._signature:
+            prev_sig = self._signature
             self.rebuilds += 1
             self._signature = signature
+            dirty_countries_rect = QRectF()
+            full_tile_dirty = (prev_sig is None or prev_sig[0] != signature[0] or prev_sig[3] != signature[3])
             self.grouped = {fid for r in project.regions.values() for fid in r.member_feature_ids}
             path = QPainterPath()
             for key, region in project.regions.items():
@@ -168,58 +433,109 @@ class DetailController:
                     self.region_cache[key] = previous
                 path.addPath(previous[1])
             for key in set(self.region_cache)-set(project.regions): self.region_cache.pop(key)
+            if project.custom_features is None:
+                self._cow_units_pending = None
+                for stale in [key for key in self.items if key.startswith('unit:')]:
+                    view.scene().removeItem(self.items.pop(stale))
             if project.custom_features is not None:
                 # User polygons are the historical regional units. Explicit
                 # Regions replace their internal member lines at LOD1.
                 if not hasattr(self,'_unit_paths'):self._unit_paths={}
                 for fid in set(self._unit_paths)-set(layer.features):self._unit_paths.pop(fid)
-                for fid in sorted(set(layer.features)-self.grouped):
-                    feature=layer.features[fid];cached=self._unit_paths.get(fid)
-                    if cached is None or cached[0] is not feature:
-                        cached=(feature,geometry_path(engine.feature_geometry(fid).boundary));self._unit_paths[fid]=cached
-                    path.addPath(cached[1])
+                unit_ids=set(layer.features)-self.grouped
+                cow_units=project.cow is not None
+                if cow_units:
+                    self._cow_units_pending = (layer, unit_ids)
+                    # 瓦片模式下直接通过 STRtree 绘制单元边界；非瓦片大地图推迟到进入 LOD2。
+                    if len(unit_ids) <= 200 or (self.level == 2 and not tiles_active):
+                        self._ensure_cow_units()
+                else:
+                    self._cow_units_pending = None
+                    for stale in [key for key in self.items if key.startswith('unit:')]:
+                        view.scene().removeItem(self.items.pop(stale))
+                    for fid in sorted(unit_ids):
+                        feature=layer.features[fid];cached=self._unit_paths.get(fid)
+                        if cached is None or cached[0] is not feature:
+                            cached=(feature,geometry_path(engine.feature_geometry(fid).boundary));self._unit_paths[fid]=cached
+                        path.addPath(cached[1])
             self.item('regions',13).setPath(path)
-            pen = QPen(QColor('#657882'),.9); pen.setCosmetic(True)
-            self.items['regions'].setPen(pen)
+            self.items['regions'].setPen(self.unit_pen)
             self.items['regions'].setBrush(Qt.BrushStyle.NoBrush)
             for key in [k for k in self.items if k.startswith('country:') and k.split(':')[1] not in engine.countries]:
-                view.scene().removeItem(self.items.pop(key))
+                removed_item = self.items.pop(key)
+                if not full_tile_dirty:
+                    dirty_countries_rect = dirty_countries_rect.united(removed_item.boundingRect())
+                view.scene().removeItem(removed_item)
+            for key in [k for k in self.items if k.startswith('border:') and k[7:] not in engine.countries]:
+                removed_item = self.items.pop(key)
+                if not full_tile_dirty:
+                    dirty_countries_rect = dirty_countries_rect.united(removed_item.boundingRect())
+                view.scene().removeItem(removed_item)
             for cid, shape in engine.countries.items():
                 key = (id(shape),shape.members)
                 previous = self.country_cache.get(cid)
+                item_key = 'country:' + cid
                 if previous is None or previous[0] != key:
-                    paths = [geometry_path(component) for component in shape.components]
-                    self.country_cache[cid] = (key,paths)
+                    if not full_tile_dirty and previous is not None:
+                        dirty_countries_rect = dirty_countries_rect.united(previous[1].boundingRect())
+                    exact_p = geometry_path(shape.geometry)
+                    disp_p = _build_country_display_paths(shape, exact_p)
+                    self.country_cache[cid] = (key, exact_p, disp_p)
+                    if not full_tile_dirty:
+                        dirty_countries_rect = dirty_countries_rect.united(exact_p.boundingRect())
                     for stale in [k for k in self.items if k.startswith('country:'+cid+':')]:
                         view.scene().removeItem(self.items.pop(stale))
-                else: paths = previous[1]
-                for index, path in enumerate(paths):
-                    item = self.item('country:'+cid+':'+str(index),11)
-                    item.setPath(path)
-                    item.setPen(QPen(Qt.PenStyle.NoPen))
-                    item.setBrush(QColor(project.countries[cid].color))
-            if self._boundary is not engine.boundary:
-                self._boundary = engine.boundary
-                self.boundary_paths.clear()
-                for stale in [k for k in self.items if k.startswith('border:')]:
-                    view.scene().removeItem(self.items.pop(stale))
-                # Clip true line geometry only; no tile edges or altered country fills.
-                for level, tolerance in enumerate((.02,.005,0)):
-                    boundary = engine.boundary.simplify(tolerance,preserve_topology=True) if tolerance else engine.boundary
-                    prepare(boundary)
-                    step = 30 if level < 2 else 10
-                    for x in range(-180,180,step):
-                        for y in range(-90,90,step):
-                            tile = box(x,y,x+step,y+step)
-                            if not boundary.intersects(tile): continue
-                            piece = boundary.intersection(tile)
-                            if not piece.is_empty:
-                                name = f'border:{level}:{x}:{y}'
-                                item = self.item(name,14)
-                                item.setPath(geometry_path(piece))
-                                item.setPen(border_pen())
-                                item.setBrush(Qt.BrushStyle.NoBrush)
+                    changed_geom = True
+                else:
+                    _, exact_p, disp_p = previous
+                    changed_geom = False
+                brush = QColor(project.countries[cid].color)
+                fresh = item_key not in self.items
+                item = self.item(item_key, 11)
+                if fresh or changed_geom:
+                    item.setPath(exact_p)
+                    item.display_paths = disp_p
+                    item.setPen(self.no_pen)
+                if fresh or item.brush().color() != brush:
+                    item.setBrush(brush)
+                    if not full_tile_dirty:
+                        dirty_countries_rect = dirty_countries_rect.united(exact_p.boundingRect())
+                # 按国家增量维护国界图元：大国按 10° 格按需裁线，LOD0 过滤微岛。
+                b_prev = self.border_cache.get(cid)
+                b_key = 'border:' + cid
+                if b_prev is None or b_prev[0] != key or b_key not in self.items:
+                    b_exact = geometry_path(shape.boundary)
+                    b_lod0 = _build_border_lod0_path(shape, b_exact)
+                    if b_exact.elementCount() >= _BORDER_TILE_MIN_ELEMENTS:
+                        b_lod1 = None
+                        b_index = OnDemandBorderIndex(shape)
+                    elif b_exact.elementCount() >= _LOD_SIMPLIFY_MIN_ELEMENTS:
+                        b_lod1 = geometry_path(simplify(shape.boundary, 0.02, preserve_topology=False))
+                        if b_lod1.isEmpty():
+                            b_lod1 = b_exact
+                        b_index = None
+                    else:
+                        b_lod1 = None
+                        b_index = None
+                    self.border_cache[cid] = (key, b_exact, b_lod0, b_lod1, b_index)
+                    b_item = self.item(b_key, 14)
+                    b_item.setPath(b_exact)
+                    b_item.lod0_path = b_lod0
+                    b_item.lod1_path = b_lod1
+                    b_item.tile_index = b_index
+                    b_item.setPen(self.border_line_pen)
+                    b_item.setBrush(Qt.BrushStyle.NoBrush)
+            if tile_engine is not None:
+                if full_tile_dirty:
+                    tile_engine.invalidate_all()
+                elif not dirty_countries_rect.isEmpty():
+                    tile_engine.invalidate_rect(dirty_countries_rect.adjusted(-1.0, -1.0, 1.0, 1.0))
+                if tiles_active:
+                    view.viewport().update()
+        if self.level == 2 and self._cow_units_pending is not None and not tiles_active:
+            self._ensure_cow_units()
         for cid in set(self.country_cache)-set(engine.countries): self.country_cache.pop(cid)
+        for cid in set(self.border_cache)-set(engine.countries): self.border_cache.pop(cid)
         base = view.layers.get('ADM0')
         if self.view.context.custom_active or not base or not base.visible or not base.features: base = layer
         cow=getattr(project,'cow',None)
@@ -228,6 +544,7 @@ class DetailController:
             from types import SimpleNamespace
             base=SimpleNamespace(features=cow.by_id)
         if self._coast_key is not base.features:
+            land = None
             self._coast_key = base.features
             cached = self.coast_cache.get(id(base.features))
             cowkey=(cow.path,cow.reference.sha256) if cow is not None and base.features is cow.by_id else None
@@ -253,6 +570,10 @@ class DetailController:
             item.setBrush(QColor('#c9d4b4'))
             pen = QPen(QColor('#71877c'),.6); pen.setCosmetic(True)
             item.setPen(pen)
+            # COW cuts preserve verified source coverage; ownership/Region changes
+            # therefore do not invalidate this exact, display-only coast cache.
+            tilekey = ('cow', cow.reference.sha256) if cowkey else ('land', id(cached[1]))
+            self.coast_render.ensure(tilekey, land, cow if cowkey else base.features, cached[1])
         if self._fine_key is not layer.features:
             self._fine_key = layer.features
             view.ensure_hit_index(layer)
@@ -270,8 +591,7 @@ class DetailController:
                     if set(region.member_feature_ids) & view.selected_ids: path.addPath(self.region_cache[key][1])
             item = self.item('selected',21)
             item.setPath(path)
-            pen = QPen(QColor('#b45309'),1.5); pen.setCosmetic(True)
-            item.setPen(pen); item.setBrush(QColor('#f4bc58'))
+            item.setPen(self.highlight_pen); item.setBrush(QColor('#f4bc58'))
         self.visibility()
 
     def feature_at(self, point):
@@ -294,41 +614,95 @@ class DetailController:
         self.view.context.sync()
         active = self.active()
         layer = self.view.layers.get('ADM1')
+        preview_ids = getattr(self.view, '_stroke_preview_ids', frozenset())
         signature = (active, self.level, self.rebuilds, len(self.items), id(layer),
-                     self.view.region_mode, frozenset(self.view.selected_ids), self.view.display_mode)
+                     self.view.region_mode, frozenset(self.view.selected_ids),
+                     frozenset(preview_ids), self.view.display_mode,
+                     self.aggregation.applied == (self.aggregation.request[0] if self.aggregation.request else None))
         if signature == self._visibility_signature: return
         self._visibility_signature = signature
-        for key,item in self.items.items():
-            item.setVisible(active and (key not in {'regions','fine','fine_land'} and (not key.startswith('border:') or key.startswith(f'border:{self.level}:')) or
-                active and key == 'regions' and self.level >= 1 or active and key in {'fine','fine_land'} and self.level == 2))
+        agg_ready = self.aggregation.applied is not None and bool(self.aggregation.has_items)
+        for key, item in self.items.items():
+            if not active:
+                want = False
+            elif key == 'regions':
+                want = self.level >= 1
+            elif key.startswith('unit:'):
+                want = self.level == 2
+            elif key.startswith('aggregate:'):
+                want = self.level == 1 and agg_ready
+            elif key in {'fine', 'fine_land'}:
+                want = self.level == 2
+            elif key.startswith('country:'):
+                want = self.level != 2
+            elif key.startswith('border:'):
+                want = True
+            else:
+                want = True
+            if item.isVisible() != want:
+                item.setVisible(want)
         if active:
             layer = self.view.layers['ADM1']
-            opacity_key = (id(layer.features), self.level == 2, id(self.view.layers.get('ADM0')), self.view.display_mode)
-            visible_ids = set(layer.items) if self.level == 2 else self.view.selected_ids - (self.grouped if self.view.region_mode else set())
+            tile_engine = getattr(self.view, 'tile_engine', None)
+            tiles_active = bool(tile_engine is not None and tile_engine.active())
+            opacity_key = (id(layer.features), self.level == 2, tiles_active, id(self.view.layers.get('ADM0')), self.view.display_mode)
+            if tiles_active:
+                # 瓦片引擎激活时，屏幕渲染不走 QGraphicsScene 的 8500+ 源图元，全部保持隐藏以免拖慢 scene 查询
+                visible_ids = set()
+            elif self.level == 2:
+                visible_ids = set(layer.items)
+            else:
+                visible_ids = (self.view.selected_ids - (self.grouped if self.view.region_mode else set())) | set(preview_ids)
             context_changed = opacity_key != self._opacity_key
             if context_changed:
                 self._opacity_key = opacity_key
                 for layer_id, source in self.view.layers.items():
-                    for fid, items in source.items.items():
-                        for item in items: item.setOpacity(1 if layer_id == 'ADM1' and fid in visible_ids else 0)
+                    if layer_id == 'ADM1':
+                        for fid, items in source.items.items():
+                            want = fid in visible_ids
+                            want_op = 1 if want else 0
+                            for item in items:
+                                if item.opacity() != want_op:
+                                    item.setOpacity(want_op)
+                                if item.isVisible() != want:
+                                    item.setVisible(want)
+                    else:
+                        for items in source.items.values():
+                            for item in items:
+                                if item.opacity() != 0:
+                                    item.setOpacity(0)
+                                if item.isVisible():
+                                    item.setVisible(False)
             else:
                 for fid in visible_ids ^ self._visible_source_ids:
-                    for item in layer.items.get(fid, ()): item.setOpacity(1 if fid in visible_ids else 0)
-            if self.level == 2:
+                    want = fid in visible_ids
+                    want_op = 1 if want else 0
+                    for item in layer.items.get(fid, ()):
+                        if item.opacity() != want_op:
+                            item.setOpacity(want_op)
+                        if item.isVisible() != want:
+                            item.setVisible(want)
+            if self.level == 2 and not tiles_active:
                 changed = set(layer.items) if context_changed else self.grouped | (self._pen_selection ^ self.view.selected_ids)
                 for fid in changed:
                     pen = self.highlight_pen if fid in self.view.selected_ids and not (self.view.region_mode and fid in self.grouped) else self.fine_pen
-                    for item in layer.items.get(fid, ()): item.setPen(pen)
+                    for item in layer.items.get(fid, ()):
+                        if item.pen() != pen:
+                            item.setPen(pen)
             self._pen_selection = set(self.view.selected_ids)
             self._visible_source_ids = set(visible_ids)
-            for key,item in self.items.items():
-                if key.startswith('country:'): item.setVisible(self.level != 2)
-            self.view.political.border_item.setVisible(False)
-            for item in self.view.political.fill_items.values(): item.setVisible(False)
+            if self.view.political.border_item.isVisible():
+                self.view.political.border_item.setVisible(False)
+            for item in self.view.political.fill_items.values():
+                if item.isVisible():
+                    item.setVisible(False)
         # Qt invalidates each changed item's bounds; do not force a full repaint.
 
     def paint(self, painter, *, above=False, countries=False, source=None):
-        keys = ['regions'] + sorted(k for k in self.items if k.startswith('border:')) if above else sorted(k for k in self.items if k.startswith('country:')) if countries else ['coast']
+        if above and self.level == 2 and self._cow_units_pending is not None:
+            self._ensure_cow_units()
+            self.visibility()
+        keys = ['regions'] + sorted(k for k in self.items if k.startswith(('unit:','aggregate:'))) + sorted(k for k in self.items if k.startswith('border:')) if above else sorted(k for k in self.items if k.startswith('country:')) if countries else ['coast']
         for key in keys:
             item = self.items.get(key)
             if item is not None and item.isVisible() and (source is None or source.intersects(item.boundingRect())):

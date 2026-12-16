@@ -4,9 +4,10 @@ from pathlib import Path
 from uuid import uuid4,UUID
 import hashlib
 from collections import OrderedDict
+from collections.abc import Mapping
 from shapely import STRtree,union_all
 from shapely.geometry import Polygon,MultiPolygon
-from .loader import load_geojson
+from .loader import load_geojson, ADM1_SHA256
 from .custom_geography import geometry
 from .historical import HistoricalRef
 from .historical_registry import HistoricalMetadata
@@ -49,6 +50,34 @@ def verified_base(path,reference,expected=None,verified_input=None):
     while len(_BASE_CACHE)>2:_BASE_CACHE.popitem(last=False)
     return base
 
+class _ExactShapes(Mapping):
+    """Cache exact source geometry only when a candidate is actually needed."""
+    def __init__(self, features):
+        self.features = features
+        self.cache = {}
+
+    def __getitem__(self, fid):
+        if fid not in self.cache:
+            self.cache[fid] = geometry(self.features[fid])
+        return self.cache[fid]
+
+    def __iter__(self):
+        return iter(self.features)
+
+    def __len__(self):
+        return len(self.features)
+
+    def __contains__(self, fid):
+        return fid in self.features
+
+
+def _source_bounds(feature):
+    # Include every ring and island. STRtree is only a candidate filter.
+    from shapely import box
+    xs, ys = zip(*(point for poly in feature.polygons for ring in poly for point in ring))
+    return box(min(xs), min(ys), max(xs), max(ys))
+
+
 @dataclass
 class BaseMap:
     path:str
@@ -58,9 +87,18 @@ class BaseMap:
         if len(self.features)>20000 or sum(len(r) for f in self.features for p in f.polygons for r in p)>5000000:
             raise ValueError('只读基础数据超过2万地块/500万节点安全上限')
         self.by_id={f.feature_id:f for f in self.features}
-        self.shapes=tuple(geometry(f) for f in self.features)
-        self.shape_by_id=dict(zip(self.by_id,self.shapes))
-        self.tree=STRtree(self.shapes)
+        self.lazy = self.reference.sha256 == ADM1_SHA256 and len(self.features) >= 200
+        if self.lazy:
+            self.shape_by_id = _ExactShapes(self.by_id)
+            self.tree = STRtree([_source_bounds(f) for f in self.features])
+        else:
+            self.shape_by_id = {fid:geometry(f) for fid,f in self.by_id.items()}
+            self.tree = STRtree(self.shapes)
+
+    @property
+    def shapes(self):
+        return tuple(self.shape_by_id[f.feature_id] for f in self.features)
+
     def validate(self,effective,key):
         ids=[f.feature_id for f in effective]
         if len(set(ids))!=len(ids):raise ValueError('有效集合含重复ID')
@@ -90,11 +128,11 @@ class BaseMap:
             elif f.properties.get('independent_custom') is not True:raise ValueError('自定义地块缺少明确来源')
             for i in self.tree.query(shape):
                 other=self.features[int(i)]
-                if other.feature_id not in removed and shape.intersection(self.shapes[int(i)]).area>1e-9:raise ValueError('修改地块与基础地块重叠')
+                if other.feature_id not in removed and shape.intersection(self.shape_by_id[other.feature_id]).area>1e-9:raise ValueError('修改地块与基础地块重叠')
             if any(shape.intersection(s).area>1e-9 for s in shapes):raise ValueError('子地块相互重叠')
             shapes.append(shape)
         for parent,parts in children.items():
-            if not parts or union_all(parts).symmetric_difference(geometry(self.by_id[parent])).area>1e-8:raise ValueError('替代子地块未完整覆盖父地块')
+            if not parts or union_all(parts).symmetric_difference(self.shape_by_id[parent]).area>1e-8:raise ValueError('替代子地块未完整覆盖父地块')
         return set(ids)
 
 def new_project(source,features,path,verified_input=None):

@@ -1,7 +1,7 @@
 """Derived political geometry only. Source features and ownership remain untouched."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from shapely import make_valid, union_all
+from shapely import make_valid, prepare, union_all
 from shapely.geometry import GeometryCollection, Polygon
 from shapely.ops import polylabel
 
@@ -27,6 +27,13 @@ class CountryShape:
     geometry: object
     components: tuple
     anchors: dict
+    _boundary: object = field(default=None, repr=False, compare=False)
+
+    @property
+    def boundary(self):
+        if self._boundary is None:
+            self._boundary = self.geometry.boundary
+        return self._boundary
 
     def anchor(self,index):
         if index not in self.anchors:
@@ -47,10 +54,24 @@ class PoliticalGeometry:
         self.features=features
         self.feature_cache={}
         self.countries={}
-        self.boundary=GeometryCollection()
+        self._boundary=GeometryCollection()
+        self._boundary_dirty=False
         self.repaired_ids=set()
         self.union_count=0
         self.dirty_features=set()
+
+    @property
+    def boundary(self):
+        if self._boundary_dirty:
+            self._boundary = (union_all([shape.boundary for shape in self.countries.values()])
+                              if self.countries else GeometryCollection())
+            self._boundary_dirty = False
+        return self._boundary
+
+    @boundary.setter
+    def boundary(self, value):
+        self._boundary = value
+        self._boundary_dirty = False
 
     def update_features(self,features,changed):
         self.features=features;self.dirty_features.update(changed)
@@ -92,13 +113,15 @@ class PoliticalGeometry:
                 parts=tuple(sorted(polygon_parts(geometry),key=lambda p:(-p.area,p.bounds)))
                 if not parts:
                     raise PoliticalGeometryError(f'国家没有可用的面几何：{cid}')
+                for part in parts:
+                    prepare(part)
                 countries[cid]=CountryShape(cid,members,geometry,parts,{})
                 self.union_count+=1
                 changed.add(cid)
-            boundary=union_all([shape.geometry.boundary for shape in countries.values()]) if changed else self.boundary
         except Exception as exc:
             raise PoliticalGeometryError(f'无法合并政治边界：{exc}') from exc
         self.countries=countries
-        self.boundary=boundary
+        if changed:
+            self._boundary_dirty=True
         self.dirty_features.clear()
         return changed
