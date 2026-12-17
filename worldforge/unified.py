@@ -20,6 +20,8 @@ def check_source(window, project):
         ids = {f.feature_id for f in features}
         if project.dataset != ref or not project.ownership.keys() <= ids or project.geography_metadata:
             raise ProjectError("普通地图底图指纹、范围或地块 ID 不符。")
+        if any(c.feature_id is not None and c.feature_id not in ids for c in project.cities.values()):
+            raise ProjectError('城市引用了当前底图不存在的地块')
         validate_regions(project.regions.values(), ref, ids)
 
 
@@ -30,6 +32,8 @@ def differences(normal, cut):
         return sum(a.get(k)!=b.get(k) for k in a.keys() | b.keys())
     return {
         "阵营":count(normal.factions,cut.factions),
+        "城市":count(normal.cities,cut.cities),
+        "首都":count(normal.capitals,cut.capitals),
         "国家":count(normal.countries,cut.countries),
         "归属":count(normal.ownership,cut.ownership),
         "地区":count(regions(normal),regions(cut)),

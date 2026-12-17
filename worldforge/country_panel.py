@@ -26,6 +26,7 @@ class CountryPanel(QDockWidget):
         self.mode.addItem("画笔 · 左键连续划归","brush")
         self.mode.addItem("橡皮擦 · 左键连续清除","erase")
         self.mode.addItem("选择 · Ctrl 切换 / Shift 添加","select")
+        self.mode.addItem("城市 · 点选、创建或移动城市","city")
         self.mode.setParent(body)
         self.mode.hide()
         self.search=QLineEdit()

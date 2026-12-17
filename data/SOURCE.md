@@ -40,3 +40,11 @@ Made with Natural Earth. 本数据集是低分辨率概化地图，国家/地区
 ## v0.6.1 历史层级纠偏
 
 正式历史入口为 `historical/registry.json`，地图原始字节不变，按普鲁士行省/行政区与帝国外轮廓分别组织。完整1914帝国邦国边界仍缺失，不将行省或轮廓冒充邦国级划分。新注册的名称、范围、层级、父节点和启用状态详见 [v0.6.1说明](../docs/HISTORICAL_LAYERS_v0.6.1.md)。原work核验副本及旧存档保留，没有根据文件名更改历史年份。
+
+## v0.12.1 全球城市坐标底库
+
+- 数据为 [Natural Earth 1:10m Populated Places](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/) 完整版，版本 5.1.2。作者为 Tom Patterson、Nathaniel Vaughn Kelso 及 Natural Earth 贡献者。按[官方条款](https://www.naturalearthdata.com/about/terms-of-use/)使用公共领域数据。
+- 2026-12-17 获取[上游 v5.1.2 GeoJSON](https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_populated_places.geojson)，与 ADM0、ADM1 共用下载脚本。文件 data/ne_10m_populated_places.geojson 共 19,359,003 字节，含 7,342 个不同的 NE_ID。
+- 原始 SHA256 为 `9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b`。精简缓存 work/cache/places-5.1.2-v1.json 的 SHA256 为 `b5fef603f8b3444b3d64bf1d52466d88ea07d49f2a4d43f10857d4a78e04075a`。
+- WGS84 经度和纬度取 LONGITUDE、LATITUDE 字段。部分要素的图面点与属性坐标有差异，项目统一采用属性坐标。缓存保留 NAME、NAME_ZH、SCALERANK、RANK_MAX、ADM0CAP、ADM0NAME 和搜索别名。底库的国家和首都信息仅供辨识。架空归属取自当前有效地块。
+- 在项目根目录运行 `.venv\Scripts\python.exe scripts\download_data.py` 可校验并补齐原始数据，再生成缓存。运行时按规模级和经纬网格建立空间索引。仅将选用的城市及其修改保存到用户项目。

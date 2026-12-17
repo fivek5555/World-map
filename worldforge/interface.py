@@ -55,9 +55,12 @@ def ocean(view,dark):
 
 def arrange(w,advanced):
     from .faction_ui import FactionDock
+    from .city_ui import CityDock
     panel = w.country_panel
     w.faction_dock = FactionDock(w)
     w.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea,w.faction_dock)
+    w.city_dock = CityDock(w)
+    w.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea,w.city_dock)
     panel.setWindowTitle('国家')
     panel.setMaximumWidth(278)
     panel.countries.setUniformItemSizes(True)
@@ -72,6 +75,8 @@ def arrange(w,advanced):
     w.region_dock.hide()
     w.tabifyDockWidget(panel,w.faction_dock)
     w.faction_dock.hide()
+    w.tabifyDockWidget(panel,w.city_dock)
+    w.city_dock.hide()
     panel.show()
     advanced.addAction(w.reference_dock.toggleViewAction())
     layers = QMenu('图层',w)
@@ -83,6 +88,17 @@ def arrange(w,advanced):
                 w.addAction(a)
         if bar.windowTitle() in ('地图显示','边界细节','编辑单位'):
             layers.addAction(bar.toggleViewAction())
+    layers.addSeparator()
+    for title,flag in [('城市标记','markers'),('城市名称','names')]:
+        action = layers.addAction(title)
+        action.setCheckable(True)
+        action.setChecked(True)
+        def toggle(on,field=flag):
+            overlay = w.map_view.city_overlay
+            setattr(overlay,field,on)
+            overlay.invalidate()
+        action.toggled.connect(toggle)
+    layers.addSeparator()
     night = layers.addAction('深色海面')
     night.setCheckable(True)
     night.toggled.connect(lambda on:ocean(w.map_view,on))
@@ -118,7 +134,7 @@ def arrange(w,advanced):
     top.addSeparator()
     top.addWidget(w.display_selector)
     top.addSeparator()
-    for dock in (panel,w.faction_dock,w.region_dock):
+    for dock in (panel,w.faction_dock,w.region_dock,w.city_dock):
         action = dock.toggleViewAction()
         action.triggered.connect(lambda visible,d=dock: d.raise_() if visible else None)
         top.addAction(action)
@@ -141,6 +157,7 @@ def arrange(w,advanced):
         ('browse','平移地图','M8 12V5Q10 2 11 5V11V3Q13 1 14 3V11V5Q17 3 17 6V12V8Q20 6 20 9V16L17 21H10L3 12Q3 9 6 11L8 14'),
         ('brush','领土画笔','M8 14L18 3Q22 1 21 5L11 17Z M8 14Q4 13 4 18L2 21Q12 21 11 17'),
         ('erase','清除归属','M3 14L14 3L21 10L11 20H9Z M7 10L15 18 M10 20H22'),
+        ('city','城市标记','M12 22C9 18 4 13 4 9A8 8 0 1 1 20 9C20 13 15 18 12 22Z M9 9A3 3 0 1 0 15 9A3 3 0 1 0 9 9'),
         ('cut','手绘切割','M4 20L20 4 M4 4L9 9 M15 15L20 20 M4 8A3 3 0 1 0 4 2A3 3 0 1 0 4 8')]:
         action = QAction(icon(path),title,tools)
         action.setCheckable(True)
@@ -149,6 +166,8 @@ def arrange(w,advanced):
         tools.addAction(action)
         if key=='cut':
             action.triggered.connect(w.open_freehand)
+        elif key=='city':
+            action.triggered.connect(w.city_dock.activate_tool)
         else:
             action.triggered.connect(lambda checked=False,k=key:choose(k))
     w.tool_actions=actions

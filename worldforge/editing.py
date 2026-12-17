@@ -67,6 +67,8 @@ class EditingMixin(VisualizationMixin):
     def _refresh_editor_ui(self):
         ready=self._is_editor_ready()
         self.country_panel.refresh(self.editor,ready,len(self.map_view.selected_ids))
+        if hasattr(self,'city_dock'):
+            self.city_dock.refresh(ready)
         if hasattr(self,'faction_dock'):
             self.faction_dock.refresh(ready)
         self.undo_action.setEnabled(ready and self.editor.can_undo)
@@ -75,6 +77,11 @@ class EditingMixin(VisualizationMixin):
             action.setEnabled(ready and not self.editor.stroke_active)
         self.export_action.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
         self.display_selector.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
+        self._refresh_title()
+        self.refresh_references()
+        self.refresh_regions()
+
+    def _refresh_title(self):
         title=f"WorldForge v{__version__}"
         if hasattr(self.editor.project.dataset, 'name'):
             title += f" — {self.editor.project.dataset.name}"
@@ -89,10 +96,18 @@ class EditingMixin(VisualizationMixin):
         if self.editor.dirty or any(ws.editor.dirty for key,ws in getattr(self,'geographies',{}).items() if key!=getattr(self,'active_geography',None)):
             title+=" *"
         self.setWindowTitle(title)
-        self.refresh_references()
-        self.refresh_regions()
 
     def _apply_edit(self,event):
+        if event.city_ids:
+            self.map_view.city_overlay.change(event.city_ids)
+        if event.cities_only:
+            # Do not call region/LOD sync for a marker or a city name.
+            ready = self._is_editor_ready()
+            self.undo_action.setEnabled(ready and self.editor.can_undo)
+            self.redo_action.setEnabled(ready and self.editor.can_redo)
+            self._refresh_title()
+            self.city_dock.refresh(ready)
+            return
         self.map_view.refresh_features("ADM1",event.feature_ids)
         self.map_view.set_political_project(self.editor.project)
         self._refresh_editor_ui()
@@ -151,6 +166,8 @@ class EditingMixin(VisualizationMixin):
 
     def _tool_changed(self):
         self.map_view.set_tool(self.country_panel.mode.currentData())
+        if hasattr(self,'city_dock'):
+            self.city_dock.tool_changed()
         self._refresh_editor_ui()
 
     def _start_stroke(self,tool):

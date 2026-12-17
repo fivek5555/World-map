@@ -55,6 +55,8 @@ class MapLayer:
 class MapView(QGraphicsView):
     selection_changed = Signal(object)
     feature_clicked = Signal(object)
+    city_clicked = Signal(object)
+    city_cancelled = Signal()
     pointer_moved = Signal(object)
     stroke_started = Signal(str)
     stroke_feature = Signal(object)
@@ -100,6 +102,8 @@ class MapView(QGraphicsView):
         self.region_mode = False
         self.region_overlay = RegionOverlay(self)
         self.political = PoliticalOverlay(self)
+        from .city_view import CityOverlay
+        self.city_overlay = CityOverlay(self)
         self.references = ReferenceOverlay(self)
         self.context = ContextLayers(self)
         self.lod = DetailController(self)
@@ -300,9 +304,9 @@ class MapView(QGraphicsView):
         self.political.set_visibility()
         self.sync_regions()
 
-    def feature_at(self, position: QPointF) -> MapFeature | None:
+    def feature_at(self, position: QPointF, *, include_hidden=False) -> MapFeature | None:
         layer = self.layers.get("ADM1")
-        if not layer or not layer.visible or not layer.ready:
+        if not layer or (not layer.visible and not include_hidden) or not layer.ready:
             return None
         self.ensure_hit_index(layer)
         candidates = set()
@@ -505,6 +509,7 @@ class MapView(QGraphicsView):
             self.viewport().update()
 
     def set_political_project(self, project):
+        self.city_overlay.bind(project)
         if self.political.project is not project:
             self.tile_engine.clear()
             # Two saves can share the same base but have different ownership.
@@ -662,6 +667,8 @@ class MapView(QGraphicsView):
             self.pan_cache.paint(event, super().paintEvent)
         else:
             super().paintEvent(event)
+        if hasattr(self,"city_overlay") and not self.pan_cache.capturing:
+            self.city_overlay.paint(event)
         # A slow paint/label flush must not consume the idle debounce budget and
         # insert an expensive static repaint BETWEEN queued wheel events.
         if self._render_interacting and self._render_timer.isActive():
@@ -706,7 +713,7 @@ class MapView(QGraphicsView):
             self.political.update_labels()
 
     def set_tool(self, tool):
-        if tool not in {"browse", "brush", "select", "erase"}:
+        if tool not in {"browse", "brush", "select", "erase", "city"}:
             raise ValueError("Unknown map tool")
         self.cancel_stroke()
         self.pan_cache.end()
@@ -714,6 +721,8 @@ class MapView(QGraphicsView):
         self.pan_cache.end_overlay(update=False)
         self._end_render_interaction()
         self._press_position = None
+        if tool == 'city' or self.tool == 'city':
+            self.city_overlay.invalidate()
         self.tool = tool
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag if tool == "browse" else QGraphicsView.DragMode.NoDrag)
 
@@ -738,6 +747,8 @@ class MapView(QGraphicsView):
             self.stroke_ended.emit()
 
     def cancel_selection(self):
+        if self.tool == 'city':
+            self.city_cancelled.emit()
         self.cancel_stroke()
         self.select_feature(None)
 
@@ -767,6 +778,9 @@ class MapView(QGraphicsView):
         if event.button() == Qt.MouseButton.LeftButton:
             self._press_position = event.position().toPoint()
             self._dragged = False
+            if self.tool == 'city':
+                event.accept()
+                return
             if self.tool in {"brush", "erase"}:
                 self._painting = True
                 self._stroke_seen.clear()
@@ -824,6 +838,11 @@ class MapView(QGraphicsView):
                  and not self._dragged and (event.position().toPoint() - self._press_position).manhattanLength()
                  < QApplication.startDragDistance())
         self._press_position = None
+        if self.tool=='city' and event.button()==Qt.MouseButton.LeftButton:
+            event.accept()
+            if click:
+                self.city_clicked.emit(event.position())
+            return
         super().mouseReleaseEvent(event)
         self.pan_cache.end()
         self._end_render_interaction()
@@ -845,6 +864,10 @@ class MapView(QGraphicsView):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
+            if self.tool == 'city':
+                self.city_cancelled.emit()
+                event.accept()
+                return
             self.pan_cache.end()
             self._end_render_interaction()
             self._pan_position = self._pan_button = self._press_position = None

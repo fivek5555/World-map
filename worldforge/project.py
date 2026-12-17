@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 import re
 from uuid import uuid4
 
+from .cities import City, CityEditing
 from .regions import Region, dataset_key, validate_regions
 from .loader import ADM1_SHA256
 from .historical import HistoricalRef
@@ -60,6 +61,8 @@ class Project:
     context_visibility: dict = field(default_factory=dict)
     cow: object | None = None
     factions: dict[str, Faction] = field(default_factory=dict)
+    cities: dict[str, City] = field(default_factory=dict)
+    capitals: dict[str, str] = field(default_factory=dict)
 
     def map_color(self, country_id, faction_mode=False):
         if country_id is None:
@@ -78,14 +81,16 @@ class Change:
     feature_ids: frozenset[str] = frozenset()
     countries_changed: bool = False
     geometry_changed: bool = False
+    city_ids: frozenset[str] = frozenset()
+    cities_only: bool = False
 
 
 @dataclass(frozen=True)
 class Command:
     kind: str
     key: str
-    before: Country | Faction | Region | str | tuple[ReferenceLayer, ...] | None
-    after: Country | Faction | Region | str | tuple[ReferenceLayer, ...] | None
+    before: Country | Faction | City | Region | str | tuple[ReferenceLayer, ...] | None
+    after: Country | Faction | City | Region | str | tuple[ReferenceLayer, ...] | None
 
 
 @dataclass(frozen=True)
@@ -105,7 +110,7 @@ class Stroke:
     seen: set[str] = field(default_factory=set)
 
 
-class Editor:
+class Editor(CityEditing):
     def __init__(self, project: Project, feature_ids):
         self.project = project
         self.feature_ids = frozenset(feature_ids)
@@ -300,17 +305,29 @@ class Editor:
     def _apply(self, command, forward):
         if isinstance(command, CommandGroup):
             affected = set()
+            city_ids = set()
+            cities_only = True
             countries_changed = False
             geometry_changed = False
             for child in command.commands if forward else reversed(command.commands):
                 event = self._apply(child, forward)
                 affected.update(event.feature_ids)
+                city_ids.update(event.city_ids)
+                cities_only &= event.cities_only
                 countries_changed |= event.countries_changed
                 geometry_changed |= event.geometry_changed
             if command.restore_current:
                 self.project.current_country_id = command.current_after if forward else command.current_before
-            return Change(frozenset(affected), countries_changed, geometry_changed)
+            return Change(frozenset(affected), countries_changed, geometry_changed, frozenset(city_ids), cities_only)
         value = command.after if forward else command.before
+        if command.kind in ('city','capital'):
+            table = self.project.cities if command.kind=='city' else self.project.capitals
+            if value is None:
+                table.pop(command.key,None)
+            else:
+                table[command.key] = value
+            keys = (command.key,) if command.kind=='city' else (command.before,command.after)
+            return Change(city_ids=frozenset(k for k in keys if k),cities_only=True)
         if command.kind == 'custom_features':
             from .custom_geography import custom_reference
             previous = self.feature_ids
@@ -364,15 +381,32 @@ class Editor:
 
     def _execute(self, command):
         self._ensure_idle()
+        if isinstance(command,Command) and command.kind in ('city','capital') and command.before==command.after:
+            return Change(cities_only=True)
         if (isinstance(command, CommandGroup) and not command.commands or
                 isinstance(command, Command) and command.before == command.after):
             return Change()
+        event = self._apply(command, True)
+        if self.project.capitals or (event.geometry_changed and self.project.cities):
+            steps = [command]
+            affected = set(event.city_ids)
+            try:
+                for change in self._city_consequences(event):
+                    affected.update(self._apply(change,True).city_ids)
+                    steps.append(change)
+            except Exception:
+                for step in reversed(steps):
+                    self._apply(step,False)
+                raise
+            if len(steps)>1:
+                command = CommandGroup(tuple(steps),getattr(command,'label','更新城市'))
+                event = replace(event,city_ids=frozenset(affected))
         if self._clean_index is not None and self._clean_index > self._index:
             self._clean_index = None
         del self._commands[self._index:]
         self._commands.append(command)
         self._index += 1
-        return self._apply(command, True)
+        return event
 
     def undo(self):
         self._ensure_idle()

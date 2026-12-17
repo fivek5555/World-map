@@ -39,7 +39,9 @@ def _pairs(pairs):
     return result
 
 
-def _write_factions(project, payload):
+def _write_map_entities(project, payload):
+    from .cities import write_cities
+    write_cities(project,payload)
     # Keep legacy records byte-compatible when the project has no factions.
     for country in payload['countries']:
         if country['faction_id'] is None:
@@ -50,7 +52,7 @@ def _write_factions(project, payload):
 
 def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow_cow=False):
     fields = {"dataset", "countries", "ownership", "current_country_id"}
-    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers', 'regions', 'custom_features', 'context_visibility', 'factions'}:
+    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers', 'regions', 'custom_features', 'context_visibility', 'factions','cities','capitals'}:
         raise ProjectError("项目字段不完整或无法识别")
     metadata = payload["dataset"]
     if not isinstance(metadata, dict):
@@ -205,7 +207,12 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow
     if (not isinstance(visibility, dict) or set(visibility) - {'modern', 'historical'}
             or any(type(value) is not bool for value in visibility.values())):
         raise ProjectError('地理参考图层显示设置无效')
-    return Project(dataset,countries,dict(owners),current,geography,references,{r.region_id:r for r in regions},custom_features,dict(visibility),factions=factions)
+    from .cities import read_cities
+    try:
+        cities,capitals = read_cities(payload,countries,owners,feature_ids)
+    except (TypeError,ValueError,OverflowError) as exc:
+        raise ProjectError(str(exc)) from exc
+    return Project(dataset,countries,dict(owners),current,geography,references,{r.region_id:r for r in regions},custom_features,dict(visibility),factions=factions,cities=cities,capitals=capitals)
 
 
 def encode_project(project):
@@ -227,7 +234,7 @@ def encode_project(project):
             raw['member_feature_ids'] = list(raw['member_feature_ids'])
     if project.custom_features is not None:
         payload['custom_features'] = [asdict(feature) for feature in project.custom_features]
-    _write_factions(project,payload)
+    _write_map_entities(project,payload)
     _validate_payload(payload)
     envelope = {"format":"WorldForgeProject", "schema_version":6 if project.custom_features is not None else 5 if project.regions else 4 if project.reference_layers else (3 if project.geography_metadata else (2 if isinstance(project.dataset, HistoricalRef) else 1)), "payload":payload,
                 "sha256":hashlib.sha256(_canonical(payload)).hexdigest()}

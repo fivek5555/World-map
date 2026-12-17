@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor,QImage,QPainter,QPen,QTransform
 
 from .political_view import border_pen,paint_text_ink,paint_fixed_label
 from .faction_map import label_weight
+from .city_view import city_lod_visible, reserve_fixed, reserve_word
 
 
 def render_map(view,source,width=2400):
@@ -113,17 +114,24 @@ def render_map(view,source,width=2400):
                 references.paint(painter, 'above')
         if not context.custom_active:
             context.paint(painter, 'historical', source=source)
+        from .map_view import WORLD_RECT
+        city_transform = QTransform(scale,0,0,scale,-source.left()*scale,-source.top()*scale)
+        reserved = []
+        show_cities = city_lod_visible(source.width())
+        reserve_names = show_cities and view.city_overlay.names and bool(view.city_overlay.records)
         # Names follow the independent strategic scale policy in every map mode.
         if overlay.labels_visible():
             band=overlay.label_band()
             if band=='fixed':
-                from .map_view import WORLD_RECT
                 visible_scale = view.transform().m11() if source != WORLD_RECT else min(scale,12.)
                 for label in overlay.fixed_labels():
                     bounds=label.path.boundingRect().translated(label.anchor)
                     if not source.intersects(bounds): continue
                     painter.save()
-                    painter.setOpacity(label_weight(label.layout_kind,visible_scale,label.fade_at))
+                    weight = label_weight(label.layout_kind,visible_scale,label.fade_at)
+                    if reserve_names:
+                        reserve_fixed(reserved,label,city_transform,visible_scale,export=True)
+                    painter.setOpacity(weight)
                     painter.translate(label.anchor)
                     paint_fixed_label(painter,label.path,label.geo_height,scale,for_export=True)
                     painter.restore()
@@ -132,9 +140,13 @@ def render_map(view,source,width=2400):
                 painter.resetTransform()
                 for placement in placements:
                     painter.save()
+                    if reserve_names:
+                        reserve_word(reserved,placement,placement.pixel_center)
                     painter.translate(placement.pixel_center)
                     paint_text_ink(painter, placement.path)
                     painter.restore()
+        if show_cities:
+            view.city_overlay.export(painter,city_transform,width,height,reserved,scale)
     finally:
         painter.end()
     return image

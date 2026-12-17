@@ -1,6 +1,7 @@
 """Political overlay and shared on-screen/export label placement."""
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import cached_property
 from math import log2, sqrt, hypot, ceil
 from unicodedata import combining
 
@@ -95,6 +96,7 @@ class FixedGeoLabel:
     geo_height: float
     layout_kind: str = 'axis'
     fade_at: float = 18.
+    glyph_boxes: tuple = ()  # local, after glyph rotation, before camera transform
 
 
 def _fixed_label_alpha(px_h: float, *, for_export: bool = False) -> tuple[float, float]:
@@ -318,6 +320,12 @@ class LabelPlacement:
     layout_kind: str = 'flat'
     glyph_centers: tuple = ()
     glyph_angles: tuple = ()
+
+    @cached_property
+    def ink_boxes(self):
+        # Some viewport layouts shape a word at once. Ignore gaps between
+        # its ink contours, and keep the bounds with the cached placement.
+        return tuple(poly.boundingRect() for poly in self.path.toSubpathPolygons())
 
 
 class PoliticalOverlay:
@@ -776,15 +784,19 @@ class PoliticalOverlay:
         height, points = lettering(route, [advance/size for _,advance in glyphs], banner)
         cx, cy = route.center
         path = _new_text_path()
+        boxes = []
         for (glyph,_), (x,y,angle) in zip(glyphs,points):
             t = QTransform()
             t.translate(float(x-cx), float(cy-y))
             t.rotate(float(angle))
             t.scale(height/size,height/size)
-            path.addPath(t.map(glyph))
+            placed = t.map(glyph)
+            if not placed.isEmpty():
+                boxes.append(placed.boundingRect())
+            path.addPath(placed)
         curved = abs(points[-1][2]-points[0][2]) > 1e-6
         kind = 'banner' if banner else ('curve' if curved else 'axis')
-        return FixedGeoLabel(key,path,QPointF(float(cx),float(-cy)),height,kind)
+        return FixedGeoLabel(key,path,QPointF(float(cx),float(-cy)),height,kind,glyph_boxes=tuple(boxes))
 
     def _build_fixed_geo_label(self, shape, name):
         key = (shape.country_id, 'fixed')
@@ -800,7 +812,7 @@ class PoliticalOverlay:
         key, land, route = group
         label = self._territory_label(key,land,route,name,banner=True)
         fade_at = min(90., max(18.,11./max(.001,label.geo_height)))
-        return FixedGeoLabel(key,label.path,label.anchor,label.geo_height,'banner',fade_at)
+        return replace(label,fade_at=fade_at)
 
     def label_band(self):
         if self.view.display_mode=='faction' and self.label_policy.mode!='hidden':
@@ -829,9 +841,8 @@ class PoliticalOverlay:
             else:
                 label = cached[2]
             if faction:
-                label = FixedGeoLabel(cid,label.path,label.anchor,label.geo_height,
-                                      'member' if country.faction_id else 'neutral',
-                                      self.blocs.member_fade(country.faction_id))
+                label = replace(label,layout_kind='member' if country.faction_id else 'neutral',
+                                fade_at=self.blocs.member_fade(country.faction_id))
             results.append(label)
         results.extend(banners)
         return tuple(results)
@@ -922,6 +933,7 @@ class PoliticalOverlay:
                 elif (getattr(item,'source_path',None) is not label.path
                       or item.layout_kind != label.layout_kind):
                     item.update_label(label)
+                item.geo_label = label
                 item.source_path = label.path
                 item.fade_at = label.fade_at
                 item.setData(0, label.country_id)
@@ -957,6 +969,7 @@ class PoliticalOverlay:
                 self._passive(item,40)
                 item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations,True)
                 self.label_items[placement.country_id]=item
+            item.placement = placement
             item.setPath(placement.path)
             item.setPos(placement.anchor)
             item.setData(0,placement.country_id)

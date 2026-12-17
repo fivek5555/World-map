@@ -284,6 +284,8 @@ class FreehandMixin(UnifiedMixin):
             self._activate_user_project(p,editor);self.open_freehand()
         except ValueError as e:QMessageBox.warning(self,'无法建立手绘层',str(e))
     def open_freehand(self, checked=False, *, prepared=None):
+        if self.map_view.tool=='city':
+            self.country_panel.mode.setCurrentIndex(self.country_panel.mode.findData('select'))
         try:
             if not self._is_editor_ready():raise ValueError('请等待地图加载')
             if prepared is None and self.editor.project.custom_features is None:

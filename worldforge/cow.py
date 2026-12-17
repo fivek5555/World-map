@@ -149,7 +149,8 @@ def new_project(source,features,path,verified_input=None):
         'Source dataset licenses retained',(-180.,-90.,180.,90.),'OGC:CRS84','strict',hashlib.sha256(b'cow-v1').hexdigest())
     meta=HistoricalMetadata(key,ref.name,0,'user-cow','user-polygons',ref.source,ref.license,True,status='experimental')
     return Project(ref,dict(source.countries),dict(source.ownership),source.current_country_id,meta,
-        list(source.reference_layers),{rid:replace(r,dataset_id=key) for rid,r in source.regions.items()},base.features,dict(source.context_visibility),base,dict(source.factions))
+        list(source.reference_layers),{rid:replace(r,dataset_id=key) for rid,r in source.regions.items()},base.features,dict(source.context_visibility),base,dict(source.factions),
+        dict(source.cities),dict(source.capitals))
 
 def encode(project):
     from .storage import _validate_payload,_canonical
@@ -159,8 +160,8 @@ def encode(project):
         'geography_metadata':asdict(project.geography_metadata),'regions':[asdict(r) for r in project.regions.values()],
         'reference_layers':[asdict(r) for r in project.reference_layers],'context_visibility':dict(project.context_visibility)}
     for r in business['regions']:r['member_feature_ids']=list(r['member_feature_ids'])
-    from .storage import _write_factions
-    _write_factions(project,business)
+    from .storage import _write_map_entities
+    _write_map_entities(project,business)
     _validate_payload(business,feature_ids=ids,allow_cow=True)
     edits=[asdict(f) for f in project.custom_features if f.feature_id not in base.by_id]
     removed=sorted(set(base.by_id)-ids)
