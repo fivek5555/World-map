@@ -320,6 +320,7 @@ class FreehandMixin(UnifiedMixin):
             self.workspace_progress=None;self.workspace_worker=None
             self.map_view.pan_cache.end()
             self.map_view.pan_cache.end_zoom(update=False)
+            self.map_view.hydro.close()
             self.map_view.tile_engine.clear()
             self.map_view.political.label_timer.stop()
             self.map_view.political.reset({})

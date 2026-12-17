@@ -11,7 +11,7 @@ from math import ceil, floor, log2
 from time import perf_counter
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QStyleOptionGraphicsItem
 from shapely.geometry import box
 
@@ -21,7 +21,7 @@ MAX_ZOOM_LEVEL = 8
 DEFAULT_CACHE_BYTES = 192 * 1024 * 1024
 MIN_FEATURES_FOR_TILING = 200
 _BUILTIN_LAYER_TAGS = frozenset({
-    'ADM0', 'ADM1', 'LOD', 'POLITICAL', 'REGION', 'REFERENCE', 'READ_ONLY_CONTEXT',
+    'STATIC_GEOGRAPHY', 'ADM0', 'ADM1', 'LOD', 'POLITICAL', 'REGION', 'REFERENCE', 'READ_ONLY_CONTEXT',
 })
 
 
@@ -48,6 +48,39 @@ def choose_zoom_level(px_per_deg: float) -> int:
         return MIN_ZOOM_LEVEL
     z = ceil(log2(ratio) - 0.15)
     return max(MIN_ZOOM_LEVEL, min(MAX_ZOOM_LEVEL, z))
+
+
+def fitted_zoom(density, width_deg, height_deg, budget, bytes_per_tile):
+    """Stable worst-case footprint, independent of sub-tile camera offsets."""
+    z = choose_zoom_level(density)
+    while z > MIN_ZOOM_LEVEL:
+        deg = tile_degrees(z)
+        cols, rows = tile_grid_size(z)
+        nx = min(cols, 1+ceil(width_deg/deg))
+        ny = min(rows, 1+ceil(height_deg/deg))
+        if nx * ny * bytes_per_tile <= budget:
+            break
+        z -= 1
+    return z
+
+
+def political_bytes(pm):
+    return pm.width() * pm.height() * 4 + getattr(pm, 'outline_bytes', 0)
+
+
+def attach_outlines(pm, image):
+    # Keep the two political passes in the same LRU entry/fallback. Empty sea
+    # tiles need no second bitmap. Cropping avoids paying for unused margins.
+    import numpy as np
+    pixels = np.frombuffer(image.constBits(), dtype=np.uint32).reshape(TILE_SIZE, TILE_SIZE)
+    rows = np.flatnonzero(pixels.any(axis=1))
+    if not rows.size:
+        return
+    cols = np.flatnonzero(pixels.any(axis=0))
+    x, y = int(cols[0]), int(rows[0])
+    width, height = int(cols[-1])-x+1, int(rows[-1])-y+1
+    pm.outlines = (QRectF(x,y,width,height), QPixmap.fromImage(image.copy(x,y,width,height)))
+    pm.outline_bytes = width * height * 4
 
 
 class MapTileEngine:
@@ -154,7 +187,7 @@ class MapTileEngine:
         self.stats['removed'] += len(to_remove)
         for key in to_remove:
             pm = self.cache.pop(key)
-            self.bytes_used -= pm.width() * pm.height() * 4
+            self.bytes_used -= political_bytes(pm)
             # A fallback may only reference a resident, non-dirty pixmap.
             fallback = self._coord_fallback.get(key[5:])
             if fallback and fallback[0] == key:
@@ -168,14 +201,25 @@ class MapTileEngine:
     def _put_tile(self, key: tuple, pixmap: QPixmap):
         old = self.cache.pop(key, None)
         if old is not None:
-            self.bytes_used -= old.width() * old.height() * 4
+            self.bytes_used -= political_bytes(old)
         self.cache[key] = pixmap
-        self.bytes_used += pixmap.width() * pixmap.height() * 4
+        self.bytes_used += political_bytes(pixmap)
         z, tx, ty = key[5], key[6], key[7]
         self._coord_fallback[(z, tx, ty)] = (key, pixmap)
-        while self.bytes_used > self.max_bytes and self.cache:
+        self.trim()
+
+    @property
+    def total_bytes(self):
+        hydro = getattr(self.view, 'hydro', None)
+        return self.bytes_used + (hydro.tiles.bytes_used if hydro else 0)
+
+    def trim(self):
+        hydro = getattr(self.view, 'hydro', None)
+        if hydro:
+            hydro.tiles.trim()
+        while self.total_bytes > self.max_bytes and self.cache:
             evicted_key, evicted_pm = self.cache.popitem(last=False)
-            self.bytes_used -= evicted_pm.width() * evicted_pm.height() * 4
+            self.bytes_used -= political_bytes(evicted_pm)
             coord = (evicted_key[5], evicted_key[6], evicted_key[7])
             fb = self._coord_fallback.get(coord)
             if fb is not None and fb[0] == evicted_key:
@@ -221,10 +265,16 @@ class MapTileEngine:
 
         pm = QPixmap(TILE_SIZE, TILE_SIZE)
         pm.fill(Qt.GlobalColor.transparent if transparent_bg else self.view.backgroundBrush().color())
+        lines = QImage(TILE_SIZE, TILE_SIZE, QImage.Format.Format_ARGB32_Premultiplied)
+        lines.fill(0)
+        outline = QPainter(lines)
         painter = QPainter(pm)
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setTransform(QTransform(scale, 0.0, 0.0, scale, -rect.left() * scale, -rect.top() * scale))
+            outline.setRenderHint(QPainter.RenderHint.Antialiasing)
+            outline.setTransform(painter.transform())
+            outline.setBrush(Qt.BrushStyle.NoBrush)
             option = QStyleOptionGraphicsItem()
             option.exposedRect = query_rect
 
@@ -233,16 +283,18 @@ class MapTileEngine:
             lod_active = lod_level >= 0 and lod.active()
 
             if lod_active:
-                self._paint_lod_tile(painter, option, query_rect, lod_level)
+                self._paint_lod_tile(painter, outline, option, query_rect, lod_level)
             else:
-                self._paint_non_lod_tile(painter, query_rect, display_mode, region_mode)
+                self._paint_non_lod_tile(painter, outline, query_rect, display_mode, region_mode)
         finally:
             painter.end()
+            outline.end()
+        attach_outlines(pm, lines)
 
         self.stats['renders'] += 1
         return pm
 
-    def _paint_lod_tile(self, painter: QPainter, option: QStyleOptionGraphicsItem, query_rect: QRectF, lod_level: int):
+    def _paint_lod_tile(self, painter: QPainter, outline: QPainter, option: QStyleOptionGraphicsItem, query_rect: QRectF, lod_level: int):
         view = self.view
         lod = view.lod
         # 1. 海岸/陆地底图（复用 CoastItem 的 LOD0 简化路径与 10° 按需空间索引）
@@ -261,8 +313,8 @@ class MapTileEngine:
             if layer is not None and layer.visible and layer.ready:
                 qbox = box(query_rect.left(), query_rect.top(), query_rect.right(), query_rect.bottom())
                 items = sorted(view.query_items(layer, qbox), key=lambda i: i.data(3) or 0)
-                pen = lod.fine_pen
-                painter.setPen(pen)
+                painter.setPen(Qt.PenStyle.NoPen)
+                outline.setPen(lod.fine_pen)
                 last_fid = None
                 for item in items:
                     if not query_rect.intersects(item.boundingRect()):
@@ -272,16 +324,17 @@ class MapTileEngine:
                         color = layer.style.fill_color(layer.features[fid])
                         painter.setBrush(QColor(color))
                         last_fid = fid
-                    painter.drawPath(item.path())
+                    path = item.path()
+                    painter.drawPath(path)
+                    outline.drawPath(path)
                 # COW 工作区未分组地块的单元边界线，直接复用刚查出的相交地块，无需遍历 4600 个 unit 图元
                 project = view.political.project
                 if project is not None and project.custom_features is not None and project.cow is not None:
                     grouped = lod.grouped
-                    painter.setPen(lod.unit_pen)
-                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    outline.setPen(lod.unit_pen)
                     for item in items:
                         if item.data(0) not in grouped and query_rect.intersects(item.boundingRect()):
-                            painter.drawPath(item.path())
+                            outline.drawPath(item.path())
         else:
             saved_level = lod.policy.level
             lod.policy.level = lod_level
@@ -298,15 +351,15 @@ class MapTileEngine:
         if lod_level >= 1:
             regions_item = lod.items.get('regions')
             if regions_item is not None and not regions_item.path().isEmpty() and query_rect.intersects(regions_item.boundingRect()):
-                painter.setPen(regions_item.pen())
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPath(regions_item.path())
+                outline.setPen(regions_item.pen())
+                outline.setBrush(Qt.BrushStyle.NoBrush)
+                outline.drawPath(regions_item.path())
         if lod_level == 1 and lod.aggregation.applied is not None and lod.aggregation.has_items:
-            painter.setPen(lod.unit_pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
+            outline.setPen(lod.unit_pen)
+            outline.setBrush(Qt.BrushStyle.NoBrush)
             for key, item in lod.items.items():
                 if key.startswith('aggregate:') and query_rect.intersects(item.boundingRect()):
-                    painter.drawPath(item.path())
+                    outline.drawPath(item.path())
 
         # 4. 国家政治边界（复用 BorderLODItem 的微岛过滤与 10° 按需裁线）
         saved_level = lod.policy.level
@@ -316,11 +369,11 @@ class MapTileEngine:
                 if not key.startswith('border:'):
                     continue
                 if query_rect.intersects(item.boundingRect()):
-                    item.paint(painter, option, None)
+                    item.paint(outline, option, None)
         finally:
             lod.policy.level = saved_level
 
-    def _paint_non_lod_tile(self, painter: QPainter, query_rect: QRectF, display_mode: str, region_mode: bool):
+    def _paint_non_lod_tile(self, painter: QPainter, outline: QPainter, query_rect: QRectF, display_mode: str, region_mode: bool):
         view = self.view
         political = view.political_appearance()
         for layer_id in ('ADM0', 'ADM1'):
@@ -336,9 +389,13 @@ class MapTileEngine:
                     if not query_rect.intersects(item.boundingRect()):
                         continue
                     fid = item.data(0)
-                    painter.setPen(QPen(Qt.PenStyle.NoPen) if region_mode and fid in view.region_overlay.members else pen)
+                    painter.setPen(Qt.PenStyle.NoPen)
                     painter.setBrush(QColor(layer.style.fill_color(layer.features[fid])))
-                    painter.drawPath(item.path())
+                    path = item.path()
+                    painter.drawPath(path)
+                    if not political and not (region_mode and fid in view.region_overlay.members):
+                        outline.setPen(pen)
+                        outline.drawPath(path)
             else:
                 painter.setPen(pen)
                 for fid, items in layer.items.items():
@@ -355,11 +412,10 @@ class MapTileEngine:
                     painter.setBrush(QColor(overlay.project.map_color(cid,view.display_mode=='faction')))
                     painter.drawPath(path)
             if not overlay.border_item.path().isEmpty():
-                painter.setPen(overlay.border_item.pen())
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPath(overlay.border_item.path())
+                outline.setPen(overlay.border_item.pen())
+                outline.drawPath(overlay.border_item.path())
         if region_mode:
-            view.region_overlay.paint(painter)
+            view.region_overlay.paint(outline)
 
     def _enqueue_missing(self, keys: list[tuple]):
         added = False
@@ -394,6 +450,14 @@ class MapTileEngine:
         if missing:
             self._enqueue_missing(missing)
 
+    def _screen_zoom(self):
+        # Reserve room for both political passes even during a layer toggle.
+        viewport = self.view.viewport()
+        scale = max(1e-9, abs(self.view.viewportTransform().m11()))
+        budget = self.max_bytes - self.view.hydro.tiles.budget
+        return fitted_zoom(scale * viewport.devicePixelRatioF(), viewport.width()/scale,
+                           viewport.height()/scale, budget, 2*TILE_SIZE**2*4)
+
     def _pump_pending(self):
         """按 10ms 帧预算渐进补齐视口高清瓦片，补完立即局部刷新，不阻塞用户输入。"""
         if not self.active() or not self._pending_keys:
@@ -402,7 +466,7 @@ class MapTileEngine:
             return
         prefix = self._state_prefix()
         # Drop obsolete queued work after rapid zoom and display changes.
-        zoom = choose_zoom_level(abs(self.view.viewportTransform().m11()) * self.view.viewport().devicePixelRatioF())
+        zoom = self._screen_zoom()
         deadline = perf_counter() + 0.010
         updated_current = False
         while self._pending_keys and perf_counter() < deadline:
@@ -536,9 +600,7 @@ class MapTileEngine:
         view = self.view
         viewport = view.viewport()
         transform = view.viewportTransform()
-        dpr = max(1.0, float(viewport.devicePixelRatioF()))
-        px_per_deg = abs(transform.m11()) * dpr
-        z = choose_zoom_level(px_per_deg)
+        z = self._screen_zoom()
         cols, rows = tile_grid_size(z)
         deg = tile_degrees(z)
         prefix = self._state_prefix()
@@ -580,6 +642,23 @@ class MapTileEngine:
             coords.sort(key=lambda c: (-180.0 + (c[0] + 0.5) * deg - cx) ** 2 + (-90.0 + (c[1] + 0.5) * deg - cy) ** 2)
 
             src_full = QRectF(0.0, 0.0, TILE_SIZE, TILE_SIZE)
+            outlines = []
+
+            def draw_fill(target, pm, src):
+                painter.drawPixmap(target, pm, src)
+                layer = getattr(pm, 'outlines', None)
+                if layer is None:
+                    return
+                bounds, lines = layer
+                part = bounds.intersected(src)
+                if part.isEmpty():
+                    return
+                ratio = target.width() / src.width()
+                dest = QRectF(target.x()+(part.x()-src.x())*ratio,
+                              target.y()+(part.y()-src.y())*ratio,
+                              part.width()*ratio,part.height()*ratio)
+                outlines.append((dest,lines,part.translated(-bounds.x(),-bounds.y())))
+
             # 0.35 逻辑像素重叠，消除非整数缩放下相邻瓦片的亚像素抗锯齿微缝
             overlap = 0.35 / max(1e-6, abs(transform.m11()))
             for tx, ty in coords:
@@ -592,13 +671,13 @@ class MapTileEngine:
                 if pm is not None:
                     self.cache.move_to_end(key)
                     self.stats['hits'] += 1
-                    painter.drawPixmap(draw_rect, pm, src_full)
+                    draw_fill(draw_rect, pm, src_full)
                     continue
                 self.stats['misses'] += 1
                 if perf_counter() < deadline:
                     pm = self._render_tile(key)
                     self._put_tile(key, pm)
-                    painter.drawPixmap(draw_rect, pm, src_full)
+                    draw_fill(draw_rect, pm, src_full)
                     continue
                 # 超出帧预算：立刻用父/子级兜底贴图，绝不阻塞主线程！
                 fb_pm, fb_rect = self._find_fallback(prefix, z, tx, ty)
@@ -609,15 +688,19 @@ class MapTileEngine:
                     ry0 = (t_rect.top() - fb_rect.top()) / fb_rect.height() * TILE_SIZE
                     rw = t_rect.width() / fb_rect.width() * TILE_SIZE
                     rh = t_rect.height() / fb_rect.height() * TILE_SIZE
-                    painter.drawPixmap(draw_rect, fb_pm, QRectF(rx0, ry0, rw, rh))
+                    draw_fill(draw_rect, fb_pm, QRectF(rx0, ry0, rw, rh))
                 else:
                     # 连兜底都没有（极罕见的冷启动首帧），强制渲染避免露白
                     pm = self._render_tile(key)
                     self._put_tile(key, pm)
-                    painter.drawPixmap(draw_rect, pm, src_full)
+                    draw_fill(draw_rect, pm, src_full)
                     continue
                 missing_for_later.append(key)
 
+            # Hydrography can change without invalidating either political pass.
+            view.hydro.tiles.paint(painter, visible_scene)
+            for dest, lines, part in outlines:
+                painter.drawPixmap(dest, lines, part)
             painter.restore()
 
             # 绘制所有高频动态覆盖层

@@ -112,6 +112,8 @@ class MapView(QGraphicsView):
         self.pan_cache.enabled = True
         from .tile_engine import MapTileEngine
         self.tile_engine = MapTileEngine(self)
+        from .hydrography import Hydrography
+        self.hydro = Hydrography(self)
         self._render_interacting = False
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
@@ -511,6 +513,7 @@ class MapView(QGraphicsView):
     def set_political_project(self, project):
         self.city_overlay.bind(project)
         if self.political.project is not project:
+            self.hydro.tiles.cancel()
             self.tile_engine.clear()
             # Two saves can share the same base but have different ownership.
             self.lod.aggregation.clear()
@@ -903,6 +906,7 @@ class MapView(QGraphicsView):
             self.lod.coast_render.stop()
         if hasattr(self, 'tile_engine'):
             self.tile_engine.clear()
+        self.hydro.close()
         self.pan_cache.end()
         self._end_render_interaction()
         super().closeEvent(event)

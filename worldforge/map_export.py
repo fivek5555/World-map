@@ -67,6 +67,7 @@ def render_map(view,source,width=2400):
             detail.paint(painter, source=source)
         political=view.political_appearance()
         references = getattr(view, 'references', None)
+        outlines = []
         for layer_id in ('ADM0','ADM1'):
             if context.custom_active and layer_id == 'ADM0': continue
             if layer_id == 'ADM1' and references and not context.custom_active:
@@ -85,13 +86,17 @@ def render_map(view,source,width=2400):
                 items = [item for item in items if source.intersects(item.boundingRect())]
                 if not items: continue
                 color='#a8a092' if political and layer_id=='ADM0' else layer.style.fill_color(layer.features[fid])
-                painter.setPen(QPen(Qt.PenStyle.NoPen) if view.region_mode and not lod_active and fid in view.region_overlay.members else pen)
+                grouped = view.region_mode and not lod_active and fid in view.region_overlay.members
+                painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(color))
-                for item in items: painter.drawPath(item.path())
+                for item in items:
+                    path = item.path()
+                    painter.drawPath(path)
+                    if not grouped and pen.style() != Qt.PenStyle.NoPen:
+                        outlines.append((pen,path))
         overlay=view.political
         if lod_active:
             detail.paint(painter, countries=True, source=source)
-            detail.paint(painter, above=True, source=source)
         if political and overlay.active():
             overlay.sync()
             view.sync_regions()
@@ -100,18 +105,21 @@ def render_map(view,source,width=2400):
                 if not source.intersects(path.boundingRect()): continue
                 painter.setBrush(QColor(overlay.project.map_color(cid,view.display_mode=='faction')))
                 painter.drawPath(path)
-            painter.setPen(border_pen())
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            if not lod_active: painter.drawPath(overlay.border_item.path())
-            if view.region_mode and not lod_active:
-                view.region_overlay.paint(painter)
-            if references and not context.custom_active:
-                references.paint(painter, 'above')
+        view.hydro.export(painter, source, width)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for pen,path in outlines:
+            painter.setPen(pen)
+            painter.drawPath(path)
+        if lod_active:
+            detail.paint(painter, above=True, source=source)
         else:
-            if view.region_mode and not lod_active:
+            if political and overlay.active():
+                painter.setPen(border_pen())
+                painter.drawPath(overlay.border_item.path())
+            if view.region_mode:
                 view.region_overlay.paint(painter)
-            if references and not context.custom_active:
-                references.paint(painter, 'above')
+        if references and not context.custom_active:
+            references.paint(painter, 'above')
         if not context.custom_active:
             context.paint(painter, 'historical', source=source)
         from .map_view import WORLD_RECT

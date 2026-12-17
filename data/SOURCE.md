@@ -48,3 +48,17 @@ Made with Natural Earth. 本数据集是低分辨率概化地图，国家/地区
 - 原始 SHA256 为 `9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b`。精简缓存 work/cache/places-5.1.2-v1.json 的 SHA256 为 `b5fef603f8b3444b3d64bf1d52466d88ea07d49f2a4d43f10857d4a78e04075a`。
 - WGS84 经度和纬度取 LONGITUDE、LATITUDE 字段。部分要素的图面点与属性坐标有差异，项目统一采用属性坐标。缓存保留 NAME、NAME_ZH、SCALERANK、RANK_MAX、ADM0CAP、ADM0NAME 和搜索别名。底库的国家和首都信息仅供辨识。架空归属取自当前有效地块。
 - 在项目根目录运行 `.venv\Scripts\python.exe scripts\download_data.py` 可校验并补齐原始数据，再生成缓存。运行时按规模级和经纬网格建立空间索引。仅将选用的城市及其修改保存到用户项目。
+
+## v0.13.0 河流、湖泊及海岸裁剪数据
+
+Made with Natural Earth. 使用 [Natural Earth 公共领域数据](https://www.naturalearthdata.com/about/terms-of-use/)，作者为 Tom Patterson、Nathaniel Vaughn Kelso 及 Natural Earth 贡献者。2026-12-17 从 [natural-earth-vector 仓库标签 v5.1.2](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson) 取得以下 1:10m GeoJSON。表中图层版本对应官网下载页所列版本，仓库标签和 SHA-256 确定程序实际使用的文件。
+
+| 图层 | 上游文件 | 字节 | SHA-256 |
+| --- | --- | ---: | --- |
+| [河流及湖泊中心线 5.0.0](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-rivers-lake-centerlines/) | [ne_10m_rivers_lake_centerlines.geojson](https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_rivers_lake_centerlines.geojson) | 7,307,743 | `bb854a900ecbd3b408df46d5e16e3e0f974ba55993f9d8b5c26e855273c0905a` |
+| [湖泊及水库 5.0.0](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-lakes/) | [ne_10m_lakes.geojson](https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_lakes.geojson) | 5,043,554 | `2d036f53dedec578001c5c30c2959ee7d4eebc1306900fa4367c49929ec8f2d9` |
+| [陆地 5.1.1](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) | [ne_10m_land.geojson](https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_land.geojson) | 10,157,965 | `1ac90796408bc6ad6911d69448485d3c4dbf2190370080368a09976e1c9f7416` |
+
+- 原始河流与中心线共 1,455 条记录。湖泊数据共 1,355 条记录，含湖泊、碱性湖和水库。使用全球主数据集，未混入其他年份、历史湖泊或区域补充数据。
+- 陆地数据只参与离线海岸裁剪和里海提取。里海取自欧亚大陆多边形的真实内环，扣除其内部的 16 个陆地岛屿。湖面保留多面与内环，两个无效湖泊要素在派生索引中修复。保留 WGS84 经纬度，转为场景坐标时对纬度取负。
+- `scripts/download_data.py` 校验原始字节，`worldforge/hydro_data.py` 构建只读查询所用的派生索引，原数据与项目地块保持独立。[操作与缓存说明](../docs/HYDROGRAPHY_v0.13.0.md)列出视野分级和已知限制。

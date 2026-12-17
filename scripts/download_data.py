@@ -1,16 +1,20 @@
-"""Fetch fixed, hash-verified Natural Earth ADM0, ADM1 and populated places releases."""
+"""Fetch fixed, hash-verified Natural Earth administrative, city and hydrographic layers."""
 import hashlib
 import sys
 from pathlib import Path
 from urllib.request import urlopen
 
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+sys.path.insert(0, str(DATA_DIR.parent))
+from worldforge.hydro_data import SOURCES, prepare_hydrography
+
 BASE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/"
 DATASETS = {
+    **SOURCES,
     "ne_10m_populated_places.geojson": "9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b",
     "ne_110m_admin_0_countries.geojson": "6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f",
     "ne_10m_admin_1_states_provinces.geojson": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
 }
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
 def main():
@@ -31,10 +35,10 @@ def main():
         temporary.replace(target)
         print(f"Downloaded verified Natural Earth data: {target}")
 
-    sys.path.insert(0, str(DATA_DIR.parent))
     from worldforge.places import prepare_places
     prepare_places()
     print("Built verified city catalogue")
+    prepare_hydrography()
 
 
 if __name__ == "__main__":

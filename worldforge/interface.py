@@ -88,6 +88,7 @@ def arrange(w,advanced):
                 w.addAction(a)
         if bar.windowTitle() in ('地图显示','边界细节','编辑单位'):
             layers.addAction(bar.toggleViewAction())
+    w.map_view.hydro.add_actions(layers)
     layers.addSeparator()
     for title,flag in [('城市标记','markers'),('城市名称','names')]:
         action = layers.addAction(title)
