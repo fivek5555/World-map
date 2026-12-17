@@ -85,10 +85,10 @@ class TileEngineTests(unittest.TestCase):
         c_west = img.pixelColor(p_west)
         self.assertGreater(c_west.red(), 170)
         self.assertLess(c_west.blue(), 100)
-        # 西块内环中心 (10, -20) 应为海洋底色 #c3dce7（保留合法内环！）
+        # 西块内环中心 (10, -20) 应为海洋底色 #4a627a（保留合法内环！）
         p_hole = v.mapFromScene(QPointF(10, -20))
         c_hole = img.pixelColor(p_hole)
-        self.assertGreater(c_hole.blue(), 200)
+        self.assertEqual(c_hole.name(), '#4a627a')
         # 东块内部应为乙国蓝 #3366bb
         p_east = v.mapFromScene(QPointF(30, -20))
         c_east = img.pixelColor(p_east)

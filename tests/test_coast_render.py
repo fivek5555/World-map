@@ -34,12 +34,12 @@ class CoastRenderTests(unittest.TestCase):
         shape = self.shape(); tiled = CoastItem(); tiled.setPath(geometry_path(shape))
         tiled.tiles = build_tiles(shape)[0]
         original = QGraphicsPathItem(tiled.path())
-        pen = QPen(QColor('#71877c'),.6); pen.setCosmetic(True)
-        for item in (tiled, original): item.setPen(pen); item.setBrush(QColor('#c9d4b4'))
+        pen = QPen(QColor('#101b29'),.6); pen.setCosmetic(True)
+        for item in (tiled, original): item.setPen(pen); item.setBrush(QColor('#a8a092'))
         for scale in (2.9, 12.261538, 44.2777, 79.7):
             images = []
             for item in (original, tiled):
-                image = QImage(640,480,QImage.Format.Format_ARGB32); image.fill(QColor('#c3dce7'))
+                image = QImage(640,480,QImage.Format.Format_ARGB32); image.fill(QColor('#4a627a'))
                 painter = QPainter(image); painter.setRenderHint(QPainter.RenderHint.Antialiasing)
                 painter.setTransform(QTransform(scale,0,0,scale,320.37,240.63))
                 option = QStyleOptionGraphicsItem(); option.exposedRect = QRectF(-200,-100,400,200)

@@ -57,7 +57,7 @@ class GeographyMixin:
         self.layer_actions['ADM1'].toggled.connect(self.geography_visible.setChecked)
         layout.addWidget(self.geography_visible)
         note = QLabel('每个数据集为独立项目工作区，切换保留未保存修改及撤销记录。\n'
-                      '普通地图与手绘状态分别保留；工具栏保存可统一另存项目容器，不自动合并归属。历史地理源仍需匹配。')
+                      '普通划归与手绘切割共用当前项目和撤销记录。历史地理源仍需匹配。')
         note.setWordWrap(True)
         note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(note)
@@ -86,6 +86,7 @@ class GeographyMixin:
             workspace.token = self._file_token
 
     def _register_modern_geography(self, features):
+        self.modern_source = tuple(features), self.editor.project.dataset
         self.geographies['modern'] = GeographyWorkspace(tuple(features), self.editor)
         self.active_geography = 'modern'
         self.geography_selector.blockSignals(True)

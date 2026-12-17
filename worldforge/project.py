@@ -283,6 +283,9 @@ class Editor:
             if value is None:
                 self.project.regions.pop(command.key, None)
             else:
+                if self.project.cow is not None and value.dataset_id != self.project.dataset.dataset_id:
+                    from dataclasses import replace
+                    value = replace(value, dataset_id=self.project.dataset.dataset_id)
                 self.project.regions[command.key] = value
             return Change()
         if command.kind == 'references':
@@ -338,4 +341,4 @@ class TerritoryStyle:
 
     def fill_color(self, feature):
         owner = self.editor.project.ownership.get(feature.feature_id)
-        return self.editor.project.countries[owner].color if owner else "#c9d4b4"
+        return self.editor.project.countries[owner].color if owner else "#a8a092"

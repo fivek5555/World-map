@@ -117,8 +117,8 @@ class EditingMixin(VisualizationMixin):
         if not ok:
             return
         try:
-            palette=("#d66b61","#5b9bd5","#8f78bb","#60a87c","#d6ac51")
-            self.create_country(name,palette[len(self.editor.project.countries)%len(palette)])
+            from .interface import suggested_color
+            self.create_country(name,suggested_color(self))
         except ValueError as exc:
             QMessageBox.warning(self,"无法创建国家",str(exc))
 
@@ -167,7 +167,6 @@ class EditingMixin(VisualizationMixin):
                 affected.update(self.editor.paint(fid).feature_ids)
             if affected:
                 self.map_view.preview_stroke_features(affected)
-            self._selection_changed(feature)
 
     def _end_stroke(self):
         self.map_view._stroke_active = False

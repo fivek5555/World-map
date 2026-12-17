@@ -327,7 +327,7 @@ class MapTileEngine:
             layer = view.layers.get(layer_id)
             if layer is None or not layer.visible or not layer.ready:
                 continue
-            pen = QPen(Qt.PenStyle.NoPen) if political else QPen(QColor('#52675e'), 0.55 if layer_id == 'ADM1' else 0.7)
+            pen = QPen(Qt.PenStyle.NoPen) if political else QPen(QColor('#76504a42'), 0.55 if layer_id == 'ADM1' else 0.7)
             pen.setCosmetic(True)
             if layer_id == 'ADM1':
                 qbox = box(query_rect.left(), query_rect.top(), query_rect.right(), query_rect.bottom())
@@ -342,7 +342,7 @@ class MapTileEngine:
             else:
                 painter.setPen(pen)
                 for fid, items in layer.items.items():
-                    color = '#c9d4b4' if political else layer.style.fill_color(layer.features[fid])
+                    color = '#a8a092' if political else layer.style.fill_color(layer.features[fid])
                     painter.setBrush(QColor(color))
                     for item in items:
                         if query_rect.intersects(item.boundingRect()):
@@ -369,7 +369,13 @@ class MapTileEngine:
                 self._pending_keys.append(k)
                 added = True
         if added and not self._pump_timer.isActive():
-            self._pump_timer.start()
+            self._pump_timer.start(48 if self.view._render_interacting else 1)
+
+    def resume_detail(self):
+        # During motion use resident parents. Do not charge the next input
+        # event for a burst of fine coast tiles. Resume promptly on release.
+        if self._pending_keys:
+            self._pump_timer.start(1)
 
     def warm_root_tiles(self):
         """在空闲时预热 z=1 的 8 块世界瓦片，确保任何角落都有高清父级兜底。"""
@@ -415,7 +421,7 @@ class MapTileEngine:
         if updated_current:
             self.view.viewport().update()
         if self._pending_keys:
-            self._pump_timer.start()
+            self._pump_timer.start(48 if self.view._render_interacting else 1)
 
     def _paint_dynamic_overlays(self, painter: QPainter, transform: QTransform, visible_scene: QRectF):
         """把所有高频交互覆盖层（参考图、画笔预览、选中高亮、国名位图、手绘红线）实时叠在瓦片上。"""
@@ -435,16 +441,17 @@ class MapTileEngine:
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setTransform(transform)
-            painter.setPen(Qt.PenStyle.NoPen)
+            pen = QPen(view.lod.highlight_pen)
+            pen.setWidthF(1.0)
+            painter.setPen(pen)
+            painter.setBrush(QColor('#aaffdf92'))
+            dirty = painter.clipBoundingRect().adjusted(-.2,-.2,.2,.2)
             for fid in preview_ids:
-                if fid in view.selected_ids:
-                    continue
                 items = layer.items.get(fid)
                 if not items:
                     continue
-                painter.setBrush(QColor(layer.style.fill_color(layer.features[fid])))
                 for item in items:
-                    if visible_scene.intersects(item.boundingRect()):
+                    if dirty.intersects(item.boundingRect()):
                         painter.drawPath(item.path())
             painter.restore()
 
@@ -453,11 +460,11 @@ class MapTileEngine:
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setTransform(transform)
-            painter.setBrush(QColor('#f4bc58'))
+            painter.setBrush(QColor('#e6bc68'))
             painter.setPen(view.lod.highlight_pen)
             grouped = view.lod.grouped if view.region_mode and view.lod.active() else ()
             for fid in view.selected_ids:
-                if fid in grouped:
+                if fid in preview_ids or fid in grouped:
                     continue
                 for item in layer.items.get(fid, ()):
                     if visible_scene.intersects(item.boundingRect()):
@@ -468,18 +475,34 @@ class MapTileEngine:
                     painter.drawPath(sel_item.path())
             painter.restore()
 
-        # 4. 国名位图标签（已做 DPI QPixmap 缓存，12 国 < 0.3ms）
-        labels = view.political.label_items
-        if labels:
-            option = QStyleOptionGraphicsItem()
-            for item in labels.values():
-                if not item.isVisible():
-                    continue
-                pos = transform.map(item.pos())
-                painter.save()
-                painter.translate(pos)
-                item.paint(painter, option, None)
-                painter.restore()
+        # 4. 国名标签：fixed 模式直接按地理变换绘制分级位图缓存的固定国名；其余模式沿用屏幕 DPI 位图缓存
+        if view.political.label_policy.mode == 'fixed':
+            fixed_items = view.political.fixed_label_items
+            if fixed_items:
+                option = QStyleOptionGraphicsItem()
+                interacting = bool(getattr(view, '_render_interacting', False))
+                for item in fixed_items.values():
+                    if not item.isVisible():
+                        continue
+                    if not visible_scene.intersects(item.sceneBoundingRect()):
+                        continue
+                    item.setData(3, interacting)
+                    painter.save()
+                    painter.setTransform(item.sceneTransform() * transform)
+                    item.paint(painter, option, None)
+                    painter.restore()
+        else:
+            labels = view.political.label_items
+            if labels:
+                option = QStyleOptionGraphicsItem()
+                for item in labels.values():
+                    if not item.isVisible():
+                        continue
+                    pos = transform.map(item.pos())
+                    painter.save()
+                    painter.translate(pos)
+                    item.paint(painter, option, None)
+                    painter.restore()
 
         # 5. 其他高 Z 临时工具覆盖层（手绘切割红线、橙色预览、提取预览等）
         # 必须使用 IntersectsItemBoundingRect，避免 Qt 对 41 万点海岸路径做精确 shape 相交（否则耗时 ~190ms）！

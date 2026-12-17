@@ -240,6 +240,15 @@ class CoastItem(QGraphicsPathItem):
         self.tile_index = None
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemUsesExtendedStyleOption)
 
+    def boundingRect(self):
+        # Cosmetic coast outlines are measured in pixels. Building a stroked
+        # world polygon for Qt scene indexing is both expensive and inaccurate.
+        return self.path().controlPointRect().adjusted(-1,-1,1,1)
+
+    def shape(self):
+        # Coast is passive. Land selection uses MapView's exact ADM1 index.
+        return self.path()
+
     def _paint_tiles(self, painter, option, tiles):
         pen, brush = self.pen(), self.brush()
         exposed = option.exposedRect
@@ -284,8 +293,14 @@ class CoastItem(QGraphicsPathItem):
         view = getattr(self, 'view', None)
         lod_level = view.lod.level if view is not None and getattr(view, 'lod', None) is not None else None
         # 仅用于大数据集屏幕显示；PNG 导出走 lod.paint() 直接读取 self.path()（原始精确路径）。
-        if lod_level == 0 and self.lod0_path is not None:
-            painter.setPen(self.pen())
+        # A freshly opened project can inherit a close zoom. Until the
+        # spatial index arrives, avoid stroking the entire coast per tile.
+        warming = self.tile_index is None and self.tiles is None
+        if (lod_level == 0 or warming) and self.lod0_path is not None:
+            pen = self.pen()
+            if warming:
+                pen.setWidthF(min(pen.widthF(), .9))
+            painter.setPen(pen)
             painter.setBrush(self.brush())
             painter.drawPath(self.lod0_path)
             return
@@ -293,6 +308,16 @@ class CoastItem(QGraphicsPathItem):
             self._paint_on_demand(painter, option, 1 if lod_level == 1 else 2)
             return
         if self.tiles is None or scale < 1:
+            # A freshly promoted ordinary project may have a prepared exact
+            # path but no Shapely land object available for a coarse preview.
+            # Keep the cold fallback on Qt's cosmetic hairline rasterizer.
+            if warming and self.path().elementCount() >= 100000:
+                pen = self.pen()
+                pen.setWidthF(min(pen.widthF(), .9))
+                painter.setPen(pen)
+                painter.setBrush(self.brush())
+                painter.drawPath(self.path())
+                return
             return super().paint(painter, option, widget)
         self._paint_tiles(painter, option, self.tiles)
 
@@ -325,7 +350,7 @@ class CoastOverlay:
         # every root tile while the spatial index is still being built.
         preview = None
         item = self.lod.items.get('coast')
-        if (item is not None and use_lods and land is not None and self.lod.level == 0
+        if (item is not None and use_lods and land is not None
                 and key[0] == 'cow' and self.lod.view.tile_engine.active()):
             preview = build_lod0_path(land)
             if preview is not None and not preview.isEmpty():
@@ -335,15 +360,25 @@ class CoastOverlay:
         window = self.lod.view.window()
         if hasattr(window, 'statusBar'):
             window.statusBar().showMessage('正在后台准备显示缓存；完成前保留原始矢量绘制…')
-        worker.ready.connect(lambda result: self.publish(key, result) if not worker.cancelled.is_set() else None)
+        def on_ready(result):
+            if not worker.cancelled.is_set() and not self.disposed:
+                self.publish(key, result)
         def failed(message):
             self.error = message
             if not self.disposed and hasattr(window, 'statusBar'):
                 window.statusBar().showMessage('显示缓存未启用，已保留原始绘制：'+message, 8000)
-        worker.failed.connect(failed)
         def finished():
-            self.worker = None; worker.deleteLater()
+            if self.worker is worker:
+                self.worker = None
+            for sig, slot in getattr(worker, '_connections', ()):
+                try: sig.disconnect(slot)
+                except (RuntimeError, TypeError): pass
+            worker._connections = ()
+            worker.deleteLater()
             if not self.disposed and self.request is not None and (worker.cancelled.is_set() or self.request != key): self.start()
+        worker._connections = ((worker.ready, on_ready), (worker.failed, failed), (worker.finished, finished))
+        worker.ready.connect(on_ready)
+        worker.failed.connect(failed)
         worker.finished.connect(finished); worker.start()
 
     def publish(self, key, result):
@@ -375,4 +410,15 @@ class CoastOverlay:
 
     def stop(self):
         self.disposed = True
-        if self.worker: self.worker.cancelled.set(); self.worker.wait()
+        self.request = None
+        worker = self.worker
+        if worker is not None:
+            worker.cancelled.set()
+            for sig, slot in getattr(worker, '_connections', ()):
+                try: sig.disconnect(slot)
+                except (RuntimeError, TypeError): pass
+            worker._connections = ()
+            worker.wait()
+            if self.worker is worker:
+                self.worker = None
+            worker.deleteLater()

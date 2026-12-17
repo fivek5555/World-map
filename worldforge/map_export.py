@@ -8,7 +8,7 @@ import tempfile
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor,QImage,QPainter,QPen,QTransform
 
-from .political_view import border_pen,label_pen
+from .political_view import border_pen,label_pen,paint_fixed_label
 
 
 def render_map(view,source,width=2400):
@@ -29,7 +29,7 @@ def render_map(view,source,width=2400):
         raise ValueError('图片尺寸过大，请降低导出宽度')
     image=QImage(width,height,QImage.Format.Format_ARGB32)
     if image.isNull(): raise ValueError('无法分配导出图像内存')
-    image.fill(QColor('#c3dce7'))
+    image.fill(view.backgroundBrush().color())
     project = view.political.project
     if project is not None:
         reference = project.dataset
@@ -72,15 +72,17 @@ def render_map(view,source,width=2400):
             if lod_active and (layer_id != 'ADM1' or detail.level != 2): continue
             layer=view.layers.get(layer_id)
             if not layer or not layer.visible: continue
-            pen=QPen(Qt.PenStyle.NoPen) if political and not lod_active else QPen(QColor('#52675e'),0.55 if layer_id=='ADM1' else 0.7)
+            pen=QPen(Qt.PenStyle.NoPen) if political and not lod_active else QPen(QColor('#76504a42'),0.55 if layer_id=='ADM1' else 0.7)
             pen.setCosmetic(True)
+            if lod_active and layer_id=='ADM1':
+                pen=detail.fine_pen
             painter.setPen(pen)
             entries = (detail.source_items_in_rect(source, scale) if lod_active and layer_id == 'ADM1'
                        else layer.items.items())
             for fid,items in entries:
                 items = [item for item in items if source.intersects(item.boundingRect())]
                 if not items: continue
-                color='#c9d4b4' if political and layer_id=='ADM0' else layer.style.fill_color(layer.features[fid])
+                color='#a8a092' if political and layer_id=='ADM0' else layer.style.fill_color(layer.features[fid])
                 painter.setPen(QPen(Qt.PenStyle.NoPen) if view.region_mode and not lod_active and fid in view.region_overlay.members else pen)
                 painter.setBrush(QColor(color))
                 for item in items: painter.drawPath(item.path())
@@ -112,19 +114,28 @@ def render_map(view,source,width=2400):
             context.paint(painter, 'historical', source=source)
         # Names follow the independent strategic scale policy in every map mode.
         if overlay.labels_visible():
-            placements=overlay.layout_labels(source,scale,width,height,
-                                             band=overlay.label_policy.visible_band())
-            painter.resetTransform()
-            for placement in placements:
-                painter.save()
-                painter.translate(placement.pixel_center)
-                painter.setPen(label_pen())
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPath(placement.path)
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor('#1c2c35'))
-                painter.drawPath(placement.path)
-                painter.restore()
+            band=overlay.label_policy.visible_band()
+            if band=='fixed':
+                for label in overlay.fixed_labels():
+                    bounds=label.path.boundingRect().translated(label.anchor)
+                    if not source.intersects(bounds): continue
+                    painter.save()
+                    painter.translate(label.anchor)
+                    paint_fixed_label(painter,label.path,label.geo_height,scale,for_export=True)
+                    painter.restore()
+            else:
+                placements=overlay.layout_labels(source,scale,width,height,band=band)
+                painter.resetTransform()
+                for placement in placements:
+                    painter.save()
+                    painter.translate(placement.pixel_center)
+                    painter.setPen(label_pen())
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.drawPath(placement.path)
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(QColor('#ece6da'))
+                    painter.drawPath(placement.path)
+                    painter.restore()
     finally:
         painter.end()
     return image

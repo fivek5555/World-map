@@ -9,7 +9,7 @@ def encode(states,active):
     payload={'active':active,'states':[{'key':key,'project':json.loads(encode_project(project))} for key,project in states.items()]}
     return (json.dumps({'format':FORMAT,'version':1,'payload':payload,'sha256':hashlib.sha256(_canonical(payload)).hexdigest()},ensure_ascii=False,allow_nan=False,indent=2)+'\n').encode('utf-8')
 
-def decode(raw):
+def decode(raw, *, source=None):
     try:
         if len(raw)>512*1024*1024:raise ValueError('容器超过512MiB安全上限')
         doc=json.loads(raw)
@@ -21,7 +21,12 @@ def decode(raw):
         for item in payload['states']:
             key=item['key']
             if set(item)!={'key','project'} or not isinstance(key,str) or not key or key in states:raise ValueError('工作区ID重复或无效')
-            states[key]=decode_project(json.dumps(item['project'],allow_nan=False).encode('utf-8'))
+            inner=item['project']
+            if not isinstance(inner,dict):raise ProjectError('容器项目格式错误')
+            if source is not None and inner.get('schema_version')==7:
+                from .relocation import relocated_envelope
+                inner=relocated_envelope(inner,source)
+            states[key]=decode_project(json.dumps(inner,allow_nan=False).encode('utf-8'))
         if payload['active'] not in states:raise ValueError('活动工作区缺失')
         return states,payload['active']
     except (ValueError,TypeError,KeyError,OSError) as exc:raise ProjectError('无法恢复项目容器：'+str(exc)) from exc

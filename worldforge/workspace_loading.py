@@ -27,6 +27,26 @@ class WorkspacePreparation(QThread):
             project=new_project(self.source,self.features,self.path,self.token)
             timings["source_and_index"]=perf_counter()-started;started=perf_counter()
             base=project.cow
+            if getattr(self, 'prepare_cut', False):
+                # LOD would otherwise read or union the entire coast on the
+                # GUI thread during the first confirmation. No unit paths here.
+                self.checkpoint('准备精确海岸显示…')
+                land=land_cache.load(base)
+                if land is None:
+                    engine=PoliticalGeometry(base.by_id)
+                    shapes=[]
+                    for fid in base.by_id:
+                        if self.cancelled.is_set(): raise InterruptedError()
+                        shapes.append(engine.feature_geometry(fid))
+                    land=union_all(shapes)
+                    self.checkpoint('缓存海岸…')
+                    land_cache.store(base,land)
+                self.checkpoint('完成切割准备…')
+                project._prepared_display=({}, {}, geometry_path(land))
+                if digest(base.path)!=base.reference.sha256:
+                    raise ValueError('准备期间基础数据发生变化')
+                if not self.cancelled.is_set(): self.ready.emit(project)
+                return
             engine=PoliticalGeometry(base.by_id)
             engine.feature_cache.update((fid,shape) for fid,shape in base.shape_by_id.items() if shape.is_valid)
             units={}

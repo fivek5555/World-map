@@ -78,7 +78,7 @@ class ExitFlowTests(unittest.TestCase):
         with patch('worldforge.workspace_container.os.replace',side_effect=OSError('failure')),patch.object(QMessageBox,'critical'):
             self.assertFalse(save_container(self.w,path))
         self.assertEqual(path.read_bytes(),before);self.assertTrue(self.w.editor.dirty)
-    def test_open_in_fresh_window_retains_both_independent_states(self):
+    def test_equal_states_migrate_without_overwriting_container(self):
         from worldforge.container_ui import save_container
         from worldforge.app import MainWindow
         from worldforge.loader import GeoJSONSource
@@ -89,10 +89,16 @@ class ExitFlowTests(unittest.TestCase):
         try:
             t=perf_counter()
             while not other._is_editor_ready() and perf_counter()-t<10:self.app.processEvents();QTest.qWait(2)
-            self.assertTrue(other.open_project(path));self.assertEqual(set(other.geographies),set(self.w.geographies))
-            for key,ws in self.w.geographies.items():
-                self.assertEqual(other.geographies[key].editor.project.ownership,ws.editor.project.ownership)
-            self.assertFalse(any(ws.editor.dirty for ws in other.geographies.values()))
+            before=path.read_bytes()
+            with patch('PySide6.QtWidgets.QInputDialog.getItem',side_effect=AssertionError('equal states')):
+                self.assertTrue(other.open_project(path))
+            self.assertEqual(set(other.geographies),{'modern'})
+            self.assertEqual(other.editor.project.ownership,self.original.project.ownership)
+            self.assertTrue(other.editor.dirty)
+            self.assertIsNone(other.project_path)
+            with patch.object(QMessageBox,'critical'):
+                self.assertFalse(other.save_project(path))
+            self.assertEqual(path.read_bytes(),before)
         finally:
             for ws in other.geographies.values():ws.editor.mark_saved()
             other.close();self.app.processEvents()

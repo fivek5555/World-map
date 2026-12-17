@@ -32,11 +32,17 @@ def verified_base(path,reference,expected=None,verified_input=None):
         _BASE_CACHE.move_to_end(key)
         if expected is not None and base.features!=tuple(expected):raise ValueError('运行时基础数据与已验证数据不一致')
         return base
-    from .loader import _VerifiedLoad,recent_verified
+    from .loader import _VerifiedLoad,recent_verified,ADM1_PATH
+    verified_path=path
     if verified_input is None:
         verified_input=recent_verified(path,actual)
+        # The archived project may reference a byte-identical installed copy.
+        # The requested file still has to exist and pass both digest checks.
+        if verified_input is None and actual==ADM1_SHA256 and expected is None:
+            verified_path=str(ADM1_PATH.resolve())
+            verified_input=recent_verified(verified_path,actual)
         if expected is None and verified_input is not None:expected=verified_input.features
-    if (isinstance(verified_input,_VerifiedLoad) and verified_input.path==path
+    if (isinstance(verified_input,_VerifiedLoad) and verified_input.path==verified_path
             and verified_input.admin_level==1
             and verified_input.sha256==actual and expected is not None
             and len(verified_input.features)==len(expected)

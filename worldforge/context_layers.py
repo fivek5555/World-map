@@ -77,7 +77,7 @@ class ContextLayers:
                         item.setAcceptHoverEvents(False)
                         item.setData(1, 'READ_ONLY_CONTEXT')
                         item.setData(0, feature.feature_id)
-                        pen = QPen(QColor('#52675e'), .55)
+                        pen = QPen(QColor('#76504a42'), .55)
                         pen.setCosmetic(True)
                         item.setPen(pen if outline else QPen(Qt.PenStyle.NoPen))
                         item.setBrush(Qt.BrushStyle.NoBrush if outline else QColor(style.fill_color(feature)))
@@ -92,8 +92,8 @@ class ContextLayers:
             base = self.view.layers.get('ADM0')
             coast_engine = PoliticalGeometry(base.features) if key == 'modern' and base and base.features else engine
             land = union_all([coast_engine.feature_geometry(fid) for fid in coast_engine.features])
-            self._detail_item(key, 'land', geometry_path(land), fill='#c9d4b4')
-            pen = QPen(QColor('#71877c'), .6); pen.setCosmetic(True)
+            self._detail_item(key, 'land', geometry_path(land), fill='#a8a092')
+            pen = QPen(QColor('#101b29'), .6); pen.setCosmetic(True)
             self._detail_item(key, 'coast', geometry_path(land.boundary if not land.is_empty else land), pen=pen)
         elif old[1] != colors:
             colors_by_id = dict(colors)
@@ -125,7 +125,7 @@ class ContextLayers:
                 parts.append(previous[1].boundary)
             for rid in set(cache)-{rid for rid,_ in regions}: cache.pop(rid)
             self.grouped[key] = grouped
-            pen = QPen(QColor('#657882'), .9); pen.setCosmetic(True)
+            pen = QPen(QColor('#625950'), .9); pen.setCosmetic(True)
             self._detail_item(key,'regions',geometry_path(union_all(parts)),pen=pen)
         self.signatures[key] = signature
         self._visible_signature = None

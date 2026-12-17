@@ -61,7 +61,7 @@ class RegionModeTests(unittest.TestCase):
         self.assertEqual(geometry.boundary.length,32)
         self.click(2)
         self.assertEqual(self.view.selected_ids, {'0','1','2','3'})
-        self.assertEqual(overlay.items[self.key].brush().color().name(), '#f4bc58')
+        self.assertEqual(overlay.items[self.key].brush().color().name(), '#e6bc68')
         self.assertTrue(all((item.pen().style()!=Qt.PenStyle.NoPen if self.view.lod.level==2 else item.pen().style()==Qt.PenStyle.NoPen) for fid in ('0','1','2','3') for item in self.view.feature_items[fid]))
         self.window.country_panel.mode.setCurrentIndex(self.window.country_panel.mode.findData('select'))
         self.click(6, ctrl=True)

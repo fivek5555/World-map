@@ -209,6 +209,13 @@ class FeatureItem(QGraphicsPathItem):
 
     def paint(self, painter, option, widget=None):
         lod = getattr(self.view, 'lod', None)
+        if self.data(1)=='ADM1' and self.fid in self.view._stroke_preview_ids:
+            painter.save()
+            painter.setPen(lod.highlight_pen)
+            painter.setBrush(QColor('#aaffdf92'))
+            painter.drawPath(self.path())
+            painter.restore()
+            return
         if lod and lod.active():
             if self.data(1) != 'ADM1': return
             selected = self.fid in self.view.selected_ids
@@ -258,11 +265,11 @@ class DetailController:
         self._pen_selection = set()
         self._cow_units_pending = None
         self._deferred_sync = False
-        self.fine_pen = QPen(QColor('#52675e'),.55)
+        self.fine_pen = QPen(QColor('#76504a42'),.42)
         self.fine_pen.setCosmetic(True)
-        self.highlight_pen = QPen(QColor('#b45309'),1.5)
+        self.highlight_pen = QPen(QColor('#e6bc68'),1.5)
         self.highlight_pen.setCosmetic(True)
-        self.unit_pen = QPen(QColor('#657882'),.9)
+        self.unit_pen = QPen(QColor('#625950'),.9)
         self.unit_pen.setCosmetic(True)
         self.border_line_pen = border_pen()
         self.no_pen = QPen(Qt.PenStyle.NoPen)
@@ -417,7 +424,9 @@ class DetailController:
             self.rebuilds += 1
             self._signature = signature
             dirty_countries_rect = QRectF()
-            full_tile_dirty = (prev_sig is None or prev_sig[0] != signature[0] or prev_sig[3] != signature[3])
+            local = getattr(self,'local_features',None) is layer.features
+            self.local_features = None
+            full_tile_dirty = prev_sig is None or (not local and prev_sig[0] != signature[0])
             self.grouped = {fid for r in project.regions.values() for fid in r.member_feature_ids}
             path = QPainterPath()
             for key, region in project.regions.items():
@@ -429,10 +438,14 @@ class DetailController:
                     region_path = (shared[1] if view.region_overlay.features is layer.features
                             and shared is not None and shared[0] == members else
                             geometry_path(union_all([engine.feature_geometry(fid) for fid in sorted(members)])))
+                    if previous is not None:
+                        dirty_countries_rect |= previous[1].boundingRect()
+                    dirty_countries_rect |= region_path.boundingRect()
                     previous = (cachekey, region_path)
                     self.region_cache[key] = previous
                 path.addPath(previous[1])
-            for key in set(self.region_cache)-set(project.regions): self.region_cache.pop(key)
+            for key in set(self.region_cache)-set(project.regions):
+                dirty_countries_rect |= self.region_cache.pop(key)[1].boundingRect()
             if project.custom_features is None:
                 self._cow_units_pending = None
                 for stale in [key for key in self.items if key.startswith('unit:')]:
@@ -567,8 +580,8 @@ class DetailController:
                 self.coast_cache[id(base.features)] = cached
             item = self.item('coast',1)
             item.setPath(cached[1])
-            item.setBrush(QColor('#c9d4b4'))
-            pen = QPen(QColor('#71877c'),.6); pen.setCosmetic(True)
+            item.setBrush(QColor('#a8a092'))
+            pen = QPen(QColor('#101b29'),1.6); pen.setCosmetic(True)
             item.setPen(pen)
             # COW cuts preserve verified source coverage; ownership/Region changes
             # therefore do not invalidate this exact, display-only coast cache.
@@ -591,7 +604,7 @@ class DetailController:
                     if set(region.member_feature_ids) & view.selected_ids: path.addPath(self.region_cache[key][1])
             item = self.item('selected',21)
             item.setPath(path)
-            item.setPen(self.highlight_pen); item.setBrush(QColor('#f4bc58'))
+            item.setPen(self.highlight_pen); item.setBrush(QColor('#e6bc68'))
         self.visibility()
 
     def feature_at(self, point):
@@ -706,4 +719,12 @@ class DetailController:
         for key in keys:
             item = self.items.get(key)
             if item is not None and item.isVisible() and (source is None or source.intersects(item.boundingRect())):
-                painter.setPen(item.pen()); painter.setBrush(item.brush()); painter.drawPath(item.path())
+                pen = item.pen()
+                # Export draws the exact, unsimplified world path in one pass.
+                # A one-pixel cosmetic outline avoids Qt tessellating every
+                # vertex of the full coastline into a wide stroke polygon.
+                if key == 'coast' and item.path().elementCount() >= 100000:
+                    pen.setWidthF(1.0)
+                painter.setPen(pen)
+                painter.setBrush(item.brush())
+                painter.drawPath(item.path())

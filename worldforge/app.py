@@ -137,6 +137,10 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
             QMessageBox.warning(self, "ADM1 数据加载失败", f"{message}\n运行 scripts/download_data.py 恢复数据。")
 
     def _selection_changed(self, feature):
+        # The canvas previews every hit. Avoid relayout of the status bar and
+        # country panel twice per feature. _apply_edit refreshes both on release.
+        if self.editor.stroke_active:
+            return
         self.country_panel.update_selection(len(self.map_view.selected_ids),
             self._is_editor_ready() and not self.editor.stroke_active, self.editor.project.current_country_id is not None)
         if feature:
@@ -150,7 +154,7 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
 
     def _worker_finished(self):
         if self._closing:
-            self.close()
+            QTimer.singleShot(0, self.close)
 
     def _retry_batch_close(self):
         self._batch_close_pending=False
@@ -196,6 +200,13 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
                 self.extraction_dialog.close()
             if self.reference_dialog:
                 self.reference_dialog.close()
+            if self.worker is not None and not self.worker.isRunning() and not getattr(self, '_worker_disconnected', False):
+                self._worker_disconnected = True
+                for sig, slot in ((self.worker.loaded, self._data_ready),
+                                  (self.worker.failed, self._load_failed),
+                                  (self.worker.finished, self._worker_finished)):
+                    try: sig.disconnect(slot)
+                    except (RuntimeError, TypeError): pass
             super().closeEvent(event)
 
 
@@ -223,6 +234,9 @@ def main(argv=None) -> int:
             QMessageBox.critical(None, "WorldForge — 数据加载失败", message)
         return 1
     window.smoke_test = args.smoke_test
+    fixed_index = window.label_selector.findData('fixed')
+    if fixed_index >= 0:
+        window.label_selector.setCurrentIndex(fixed_index)
     window.show()
     window.raise_()
     window.activateWindow()

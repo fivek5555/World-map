@@ -61,11 +61,11 @@ class RegionOverlay:
             selected = bool(members & view.selected_ids)
             owners = {project.ownership.get(fid) for fid in members}
             owner = next(iter(owners)) if len(owners) == 1 else None
-            color = project.countries[owner].color if owner else ('#c9d4b4' if len(owners) == 1 else '#b9bec6')
-            pen = QPen(QColor('#b45309' if selected else '#52675e'), 1.5 if selected else .7)
+            color = project.countries[owner].color if owner else ('#a8a092' if len(owners) == 1 else '#b9bec6')
+            pen = QPen(QColor('#e6bc68' if selected else '#76504a42'), 1.5 if selected else .7)
             pen.setCosmetic(True)
             item.setPen(pen)
-            item.setBrush(QColor('#f4bc58' if selected else color))
+            item.setBrush(QColor('#e6bc68' if selected else color))
             item.setZValue(21 if selected else 12)
             item.setVisible(True)
         if not view.lod.active(): self._restore_pens(layer, previous-set(self.members))
@@ -81,7 +81,7 @@ class RegionOverlay:
             for fid in ids:
                 for item in layer.items.get(fid, ()):
                     selected = fid in self.view.selected_ids
-                    pen = QPen(QColor('#b45309' if selected else '#52675e'), 1.5 if selected else .55)
+                    pen = QPen(QColor('#e6bc68' if selected else '#76504a42'), 1.5 if selected else .55)
                     pen.setCosmetic(True)
                     if self.view.display_mode == 'political' and not selected:
                         pen = QPen(Qt.PenStyle.NoPen)
@@ -95,8 +95,8 @@ class RegionOverlay:
             members = project.regions[key].member_feature_ids
             owners = {project.ownership.get(fid) for fid in members}
             owner = next(iter(owners)) if len(owners) == 1 else None
-            painter.setBrush(QColor(project.countries[owner].color if owner else '#c9d4b4' if len(owners) == 1 else '#b9bec6'))
-            pen = QPen(QColor('#52675e'), .7)
+            painter.setBrush(QColor(project.countries[owner].color if owner else '#a8a092' if len(owners) == 1 else '#b9bec6'))
+            pen = QPen(QColor('#76504a42'), .7)
             pen.setCosmetic(True)
             painter.setPen(pen)
             painter.drawPath(item.path())

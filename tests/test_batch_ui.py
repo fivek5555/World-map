@@ -143,7 +143,7 @@ class BatchUITests(unittest.TestCase):
         QTest.mouseClick(self.window.country_panel.assign_button,Qt.MouseButton.LeftButton)
         self.assertEqual(self.window.editor.history_position,position+1)
         self.assertEqual(set(self.window.editor.project.ownership),self.view.selected_ids)
-        self.assertTrue(all(item.brush().color().name()=='#f4bc58' for fid in self.view.selected_ids for item in self.view.feature_items[fid]))
+        self.assertTrue(all(item.brush().color().name()=='#e6bc68' for fid in self.view.selected_ids for item in self.view.feature_items[fid]))
         QTest.mouseClick(self.window.country_panel.clear_button,Qt.MouseButton.LeftButton)
         self.assertFalse(self.window.editor.project.ownership)
         self.window.undo_action.trigger()

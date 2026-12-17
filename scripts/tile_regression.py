@@ -47,6 +47,8 @@ def run():
     parser.add_argument('projects', type=Path, nargs='+', help='First input must be KR schema 7')
     parser.add_argument('--prepare-only', action='store_true', help='Time initial aggregation and event-loop gaps')
     parser.add_argument('--reopen-only',action='store_true',help='Verify previously edited copies in a fresh window')
+    parser.add_argument('--with-reference',type=Path,help='Add a passive test image in memory before workflow')
+    parser.add_argument('--ordinary',action='store_true',help='Exercise first cut on a new modern map')
     parser.add_argument('--warm',action='store_true',help='Copy validated land cache candidates from local workspace')
     parser.add_argument('--only-workflow',action='store_true')
     parser.add_argument('--rounds', type=int, default=3)
@@ -97,6 +99,8 @@ def run():
     w = MainWindow(GeoJSONSource(DATA_PATH), GeoJSONSource(ADM1_PATH, 1, ADM1_SHA256))
     w.smoke_test = True
     w.resize(1400, 820)
+    if not args.only_workflow:
+        w.map_view.setFixedSize(920, 680)
     w.show()
     v = w.map_view
     te = v.tile_engine
@@ -125,6 +129,46 @@ def run():
         wait(w._is_editor_ready)
         data['startup'].append(1000*(clock()-start))
         v.paintEvent = paint
+        if args.ordinary:
+            # A new ordinary map has no COW base or precomputed cut index.
+            ed = w.editor
+            layer = v.layers['ADM1']
+            f = next(x for x in layer.features.values() if x.country_name=='Germany' and x.name=='萨克森')
+            x0,y0,x1,y1 = geometry(f).bounds
+            y = (y0+y1)/2
+            v.fitInView(QRectF(x0-.3,-y1-.3,x1-x0+.6,y1-y0+.6),Qt.AspectRatioMode.KeepAspectRatio)
+            cid = w.create_country('普通地图测试','#8847a6')
+            ed.set_current(cid)
+            v.set_selection({f.feature_id})
+            assert w.assign_selected()
+            settle()
+            start = clock()
+            timed('requestCut',w.open_freehand)
+            wait(lambda:w.workspace_worker is None)
+            dlg = w.freehand_dialog
+            assert dlg and ed.project.cow is None
+            data['firstReady'].append(1000*(clock()-start))
+            dlg.points = [(x0-.1,y),(x1+.1,y)]
+            timed('preview',dlg.preview)
+            children = dlg.plan.children[f.feature_id]
+            timed('confirm',dlg.confirm.click)
+            timed('refresh',settle)
+            assert w.editor is ed and set(w.geographies)=={'modern'} and te.active()
+            assert all(ed.project.ownership[i]==cid for i in children)
+            point = geometry(layer.features[children[0]]).representative_point()
+            hit = v.feature_at(QPointF(point.x,-point.y))
+            assert hit.feature_id == children[0]
+            v.select_feature(hit.feature_id)
+            timed('clearChild',w.clear_selected)
+            assert hit.feature_id not in ed.project.ownership
+            for _ in range(3):
+                w.undo_action.trigger()
+            assert f.feature_id in ed.feature_ids and f.feature_id not in ed.project.ownership
+            for _ in range(3):
+                w.redo_action.trigger()
+            assert set(children)<=ed.feature_ids and hit.feature_id not in ed.project.ownership
+            assert w.save_project(out/'ordinary-cut.json',save_as=True)
+            return
         if args.prepare_only:
             v.fit_world()
             settle()
@@ -150,6 +194,14 @@ def run():
                 # Compare to the saved business payload; the number of child
                 # features can change with the selected route and source map.
                 raw = json.loads(path.read_bytes())['payload']
+                from worldforge.cow import encode
+                restored = json.loads(json.dumps(encode(p)['payload']))
+                for field in ('features','replacements','base'):
+                    assert restored[field] == raw[field], field
+                for ref in raw['business']['reference_layers']:
+                    ref['image_path']=str((path.parent/ref['image_path']).resolve())
+                for field in ('regions','reference_layers','context_visibility','countries'):
+                    assert restored['business'][field] == raw['business'][field], field
                 assert p.ownership == raw['business']['ownership']
                 assert set(p.countries) == {c['country_id'] for c in raw['business']['countries']}
                 assert set(p.regions) == {r['region_id'] for r in raw['business']['regions']}
@@ -169,6 +221,10 @@ def run():
                 shutil.copyfile(source, path)
                 assert timed(f'{index}/open', w.open_project, path)
             timed(f'{index}/background', settle)
+            if args.only_workflow:
+                v.fitInView(QRectF(-10,-60,45,25),Qt.AspectRatioMode.KeepAspectRatio)
+                settle()
+                assert w.grab().save(str(out/'interface.png'))
             record()
             assert te.active()
             model = w.editor.project
@@ -186,6 +242,8 @@ def run():
                         v.scale(1.5,1.5)
                     timed(key+'prepare',settle)
                     vp = v.viewport()
+                    if index==1 and rep==0 and name in ('world','europe'):
+                        assert vp.grab().save(str(out/(name+'.png')))
                     if index == 1 and rep == 0 and name == 'europe':
                         assert w.grab().save(str(out/'window.png'))
                     old = te.stats.copy()
@@ -226,9 +284,11 @@ def run():
                         gap=max(gaps,default=0),delta={k:x-old[k] for k,x in te.stats.items()}))
                 v.fit_world()
                 levels=set()
+                paints.clear()
                 for _ in range(19):
                     timed(f'{index}/cross',wheel,120)
                     levels.add(v.lod.level)
+                data[f'{index}/crossPaint'].extend(paints)
                 settle()
                 assert levels == {0,1,2}, levels
                 print(rep,levels,rss(),flush=True)
@@ -239,6 +299,10 @@ def run():
                     settle()
                 if index == 1:
                     for rep in range(args.rounds):
+                        if args.with_reference:
+                            from dataclasses import replace
+                            ref=w.import_reference(args.with_reference,year=1949)
+                            w.replace_reference(replace(ref,opacity=.35,adjustment=(2.,-1.,3.,1.02)))
                         workflow(w, v, timed, settle, out, rep, data)
                         record()
                         assert w.open_project(path)
@@ -293,13 +357,29 @@ def workflow(w, v, timed, settle, out, rep, data):
     y = (y0+y1)/2
     v.fitInView(QRectF(x0-.3,-y1-.3,x1-x0+.6,y1-y0+.6),Qt.AspectRatioMode.KeepAspectRatio)
     settle()
-    dlg = w.open_freehand()
+    dlg = timed('enter',w.open_freehand)
     dlg.points = [(x0-.1,y),(x1+.1,y)]
     timed('preview',dlg.preview)
     assert dlg.plan,dlg.info.text()
     children = dlg.plan.children
     timed('cut',dlg.confirm.click)
     assert all(k not in v.layers['ADM1'].features for k in children)
+    timed('cutRefresh',settle)
+    child = next(iter(children.values()))[0]
+    owner = next(c for c in m.countries if c!=m.ownership.get(child))
+    ed.set_current(owner)
+    interior = geometry(v.layers['ADM1'].features[child]).representative_point()
+    exact = v.feature_at(QPointF(interior.x,-interior.y))
+    assert exact and exact.feature_id == child
+    v.select_feature(exact.feature_id)
+    assert timed('childAssign',w.assign_selected)
+    assert m.ownership[child]==owner
+    w.undo_action.trigger()
+    w.undo_action.trigger()
+    assert child not in ed.feature_ids and set(children)<=ed.feature_ids
+    w.redo_action.trigger()
+    w.redo_action.trigger()
+    assert m.ownership[child]==owner and w.editor is ed
     rid = next(iter(m.regions))
     old = m.regions[rid]
     free = next(i for i in v.layers['ADM1'].features if i not in v.lod.grouped)

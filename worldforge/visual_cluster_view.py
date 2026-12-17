@@ -83,12 +83,33 @@ class VisualClusterOverlay:
                 self.lod.view.viewport().update()
             if self.lod.level==1 and hasattr(self.lod.view.window(),'statusBar'):
                 self.lod.view.window().statusBar().showMessage(f'LOD1：视觉地区已就绪，隐藏 {metrics["hidden_shared_edges"]} 对共享内部边界；不改变编辑分组')
+        def on_failed(text):
+            if not self.disposed and hasattr(self.lod.view.window(),'statusBar'):
+                self.lod.view.window().statusBar().showMessage('LOD1自动视觉聚合失败：'+text)
         def finish():
-            self.worker=None;worker.deleteLater()
+            if self.worker is worker:
+                self.worker=None
+            for sig,slot in getattr(worker,'_connections',()):
+                try:sig.disconnect(slot)
+                except (RuntimeError,TypeError):pass
+            worker._connections=()
+            worker.deleteLater()
             if not self.disposed and self.request is not None and (worker.cancelled.is_set() or worker.request[0]!=self.request[0]):self.start()
+        worker._connections=((worker.ready,publish),(worker.failed,on_failed),(worker.finished,finish))
         worker.ready.connect(publish)
-        worker.failed.connect(lambda text:self.lod.view.window().statusBar().showMessage('LOD1自动视觉聚合失败：'+text) if not self.disposed and hasattr(self.lod.view.window(),'statusBar') else None)
+        worker.failed.connect(on_failed)
         worker.finished.connect(finish);worker.start()
     def stop(self):
         self.disposed=True
-        if self.worker:self.worker.cancelled.set();self.worker.wait()
+        self.request=None
+        worker=self.worker
+        if worker is not None:
+            worker.cancelled.set()
+            for sig,slot in getattr(worker,'_connections',()):
+                try:sig.disconnect(slot)
+                except (RuntimeError,TypeError):pass
+            worker._connections=()
+            worker.wait()
+            if self.worker is worker:
+                self.worker=None
+            worker.deleteLater()

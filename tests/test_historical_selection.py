@@ -96,7 +96,7 @@ class HistoricalSelectionTests(unittest.TestCase):
                                   (self.ids[0],self.ids[1],self.ids[2],self.ids[2],self.ids[3])):
                 self.click(*point)
                 self.assertEqual(self.view.selected_ids, {fid}, (enabled,level,point))
-                self.assertTrue(all(i.brush().color().name() == '#f4bc58' for i in self.view.feature_items[fid]))
+                self.assertTrue(all(i.brush().color().name() == '#e6bc68' for i in self.view.feature_items[fid]))
             for point in ((3,9),(13,1),(12,9),(15,3)):
                 self.click(*point)
                 self.assertFalse(self.view.selected_ids, (enabled,level,point))

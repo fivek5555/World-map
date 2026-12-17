@@ -1,5 +1,6 @@
 """Country management and explicit browse/brush/select/eraser tools."""
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QSize
+from PySide6.QtWidgets import QLineEdit
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QComboBox,QDockWidget,QGridLayout,QLabel,QListWidget,
                               QListWidgetItem,QPushButton,QVBoxLayout,QWidget)
@@ -21,12 +22,17 @@ class CountryPanel(QDockWidget):
         body=QWidget()
         layout=QVBoxLayout(body)
         self.mode=QComboBox()
-        self.mode.addItem("浏览 · 左键拖动地图，Ctrl/Shift 多选","browse")
+        self.mode.addItem("平移 · 左键拖动地图，Ctrl/Shift 多选","browse")
         self.mode.addItem("画笔 · 左键连续划归","brush")
         self.mode.addItem("橡皮擦 · 左键连续清除","erase")
         self.mode.addItem("选择 · Ctrl 切换 / Shift 添加","select")
-        layout.addWidget(QLabel("当前工具"))
-        layout.addWidget(self.mode)
+        self.mode.setParent(body)
+        self.mode.hide()
+        self.search=QLineEdit()
+        self.search.setPlaceholderText("搜索国家…")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.filter_list)
+        layout.addWidget(self.search)
         self.tool_status=QLabel("已选 0 个行政区")
         self.tool_status.setWordWrap(True)
         layout.addWidget(self.tool_status)
@@ -40,7 +46,8 @@ class CountryPanel(QDockWidget):
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
         self.countries=QListWidget()
-        layout.addWidget(self.countries)
+        self.countries.setIconSize(QSize(20,20))
+        layout.insertWidget(1,self.countries,1)
         row=QGridLayout()
         self.create_button=QPushButton("创建国家")
         self.rename_button=QPushButton("重命名")
@@ -54,9 +61,10 @@ class CountryPanel(QDockWidget):
         layout.addWidget(self.active)
         hint=QLabel("单击单选 · Ctrl切换 · Shift添加\n中键 / 空格+左键：平移\n画笔/橡皮擦松开后整笔提交\nCtrl+Z 撤销 · Ctrl+Y 重做\nEsc 取消笔划并清空选中")
         hint.setWordWrap(True)
-        layout.addWidget(hint)
+        self.mode.setToolTip(hint.text())
         self.setWidget(body)
-        self.setMinimumWidth(290)
+        self.setMinimumWidth(232)
+        self.setMaximumWidth(325)
         self.create_button.clicked.connect(self.create_requested)
         self.rename_button.clicked.connect(self.rename_requested)
         self.color_button.clicked.connect(self.color_requested)
@@ -67,18 +75,24 @@ class CountryPanel(QDockWidget):
         self._list_snapshot = None
         self._swatch_cache = {}
 
+    def filter_list(self):
+        query=self.search.text().strip().casefold()
+        for row in range(self.countries.count()):
+            item=self.countries.item(row)
+            item.setHidden(query not in item.text().casefold())
+
     def _current_changed(self,current,previous):
         self.current_changed.emit(current.data(Qt.ItemDataRole.UserRole) if current else None)
 
     def update_selection(self,selected_count,ready,has_country):
-        self.tool_status.setText(f"{self.mode.currentText()}\n已选 {selected_count} 个行政区")
+        self.tool_status.setText(f"{self.mode.currentText().split(' · ')[0]}\n已选 {selected_count} 个行政区")
         self.assign_button.setEnabled(ready and has_country and selected_count>0)
         self.clear_button.setEnabled(ready and selected_count>0)
 
     def _swatch_icon(self, color):
         icon = self._swatch_cache.get(color)
         if icon is None:
-            swatch = QPixmap(16, 16)
+            swatch = QPixmap(20, 20)
             swatch.fill(QColor(color))
             icon = QIcon(swatch)
             self._swatch_cache[color] = icon
@@ -100,6 +114,7 @@ class CountryPanel(QDockWidget):
                 self.countries.addItem(item)
                 if country_id == project.current_country_id:
                     self.countries.setCurrentItem(item)
+            self.filter_list()
             self.countries.blockSignals(False)
         else:
             current_item = self.countries.currentItem()
@@ -115,8 +130,8 @@ class CountryPanel(QDockWidget):
                 self.countries.setCurrentItem(matched)
                 self.countries.blockSignals(False)
         current=project.countries.get(project.current_country_id)
-        self.active.setText(f"当前国家：{current.name}" if current else "当前国家：未选择")
-        self.summary.setText(f"{len(project.countries)} 个国家 · {len(project.ownership)} 个已归属地块\n领土数量按当前数据集地块计数")
+        self.active.setText(f"当前国家：{current.name}  {current.color}" if current else "当前国家：未选择")
+        self.summary.setText(f"{len(project.countries)} 个国家 · {len(project.ownership)} 个已归属地块")
         idle=ready and not editor.stroke_active
         self.create_button.setEnabled(idle)
         for button in (self.rename_button,self.color_button,self.delete_button):

@@ -24,7 +24,7 @@ WORLD_RECT = QRectF(-180, -90, 360, 180)
 
 class BaseStyle:
     def fill_color(self, feature: MapFeature) -> str:
-        return "#b4c6a2" if feature.admin_level == 0 else "#c9d4b4"
+        return "#a8a092" if feature.admin_level == 0 else "#a8a092"
 
 
 def polygon_path(polygon: Polygon) -> QPainterPath:
@@ -72,7 +72,7 @@ class MapView(QGraphicsView):
         self.setMouseTracking(True)
         self.scene().setItemIndexMethod(QGraphicsScene.ItemIndexMethod.BspTreeIndex)
         self.setSceneRect(WORLD_RECT.adjusted(-12, -8, 12, 8))
-        self.setBackgroundBrush(QColor("#c3dce7"))
+        self.setBackgroundBrush(QColor("#4a627a"))
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
@@ -179,6 +179,7 @@ class MapView(QGraphicsView):
             changed={fid for fid in previous.features.keys()|updated.keys() if previous.features.get(fid) is not updated.get(fid)}
             new_style=style or BaseStyle()
             editor_changed=getattr(previous.style,'editor',None) is not getattr(new_style,'editor',None)
+            dirty = [item.path().boundingRect() for fid in changed for item in previous.items.get(fid,())]
             previous.style=new_style;previous.visible=visible
             for fid in changed:
                 for item in previous.items.pop(fid,[]):self.scene().removeItem(item)
@@ -205,7 +206,13 @@ class MapView(QGraphicsView):
             self.region_overlay.features=updated;self.region_overlay.engine=self.political.engine
             if editor_changed:self.refresh_features(layer_id,set(updated)-changed)
             if changed and hasattr(self, 'tile_engine'):
-                self.tile_engine.invalidate_all()
+                if editor_changed:
+                    self.tile_engine.clear()
+                else:
+                    dirty.extend(item.path().boundingRect() for fid in changed for item in previous.items.get(fid,()))
+                    for rect in dirty:
+                        self.tile_engine.invalidate_rect(rect.adjusted(-1,-1,1,1))
+                    self.lod.local_features = updated
             return
         self.remove_layer(layer_id)
         layer = MapLayer({f.feature_id: f for f in features}, style or BaseStyle(), visible)
@@ -241,13 +248,13 @@ class MapView(QGraphicsView):
             batch()
 
     def _add_feature(self, layer_id: str, layer: MapLayer, feature: MapFeature):
-        pen = QPen(QColor("#52675e"), 0.55 if layer_id == "ADM1" else 0.7)
+        pen = QPen(QColor("#76504a42"), 0.55 if layer_id == "ADM1" else 0.7)
         pen.setCosmetic(True)
         if self.display_mode == "political":
             pen = QPen(Qt.PenStyle.NoPen)
         items = []
         for polygon in feature.polygons:
-            color = "#c9d4b4" if self.display_mode == "political" and layer_id == "ADM0" else layer.style.fill_color(feature)
+            color = "#a8a092" if self.display_mode == "political" and layer_id == "ADM0" else layer.style.fill_color(feature)
             item = FeatureItem(polygon_path(polygon), self, feature.feature_id)
             item.setPen(pen)
             item.setBrush(QColor(color))
@@ -350,8 +357,8 @@ class MapView(QGraphicsView):
                 continue
             selected = fid in ids
             in_preview = fid in self._stroke_preview_ids
-            color = "#f4bc58" if selected else layer.style.fill_color(layer.features[fid])
-            pen = QPen(QColor("#b45309" if selected else "#52675e"), 1.5 if selected else 0.55)
+            color = "#e6bc68" if selected else layer.style.fill_color(layer.features[fid])
+            pen = QPen(QColor("#e6bc68" if selected else "#76504a42"), 1.5 if selected else 0.55)
             pen.setCosmetic(True)
             if not selected and self.display_mode == "political":
                 pen = QPen(Qt.PenStyle.NoPen)
@@ -558,7 +565,7 @@ class MapView(QGraphicsView):
         for layer_id, layer in self.layers.items():
             for fid, items in layer.items.items():
                 selected = layer_id == "ADM1" and fid in self.selected_ids
-                pen = QPen(QColor("#b45309" if selected else "#52675e"),
+                pen = QPen(QColor("#e6bc68" if selected else "#76504a42"),
                            1.5 if selected else (0.55 if layer_id == "ADM1" else 0.7))
                 pen.setCosmetic(True)
                 if mode == "political" and not selected:
@@ -566,7 +573,7 @@ class MapView(QGraphicsView):
                 for item in items:
                     item.setPen(pen)
                     if layer_id == "ADM0":
-                        item.setBrush(QColor("#c9d4b4" if mode == "political" else layer.style.fill_color(layer.features[fid])))
+                        item.setBrush(QColor("#a8a092" if mode == "political" else layer.style.fill_color(layer.features[fid])))
         if hasattr(self, 'tile_engine'):
             self.tile_engine.invalidate_all()
         self.lod._opacity_key = None
@@ -618,6 +625,7 @@ class MapView(QGraphicsView):
             self.pan_cache.end_zoom(update=False)
         if self._render_interacting:
             self._render_interacting = False
+            self.tile_engine.resume_detail()
             if getattr(self.lod, '_deferred_sync', False):
                 self.lod._deferred_sync = False
                 self.lod.sync()

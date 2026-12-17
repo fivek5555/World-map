@@ -78,7 +78,7 @@ class LODLabelTests(unittest.TestCase):
         admin = render_map(self.view,source,600)
         self.assertEqual(auto,admin)
         # Unowned cell remains neutral and never acquires a country label.
-        self.assertEqual(admin.pixelColor(465,240).name(),'#c9d4b4')
+        self.assertEqual(admin.pixelColor(465,240).name(),'#a8a092')
         self.assertEqual(len(self.view.political.engine.countries),1)
         self.assertTrue(all(item.acceptedMouseButtons()==Qt.MouseButton.NoButton
                             for item in self.view.political.label_items.values()))

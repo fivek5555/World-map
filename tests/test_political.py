@@ -256,7 +256,7 @@ class PoliticalUITests(unittest.TestCase):
         self.assertFalse(self.view.political.border_item.isVisible())
         self.assertTrue(all(not item.isVisible() for item in self.view.political.label_items.values()))
         image=self.view.render_map_image(360,'world')
-        self.assertEqual(image.pixelColor(190,85).name(),'#c3dce7')
+        self.assertEqual(image.pixelColor(190,85).name(),'#4a627a')
         self.view.set_layer_visible('ADM1',True)
         self.assertTrue(any(k.startswith('border:') and item.isVisible() for k,item in self.view.lod.items.items()) if self.view.lod.active() else self.view.political.border_item.isVisible())
         with self.assertRaises(ValueError): self.view.export_png(Path(self.temporary.name)/'bad.json',500,'world')
@@ -328,7 +328,7 @@ class PoliticalUITests(unittest.TestCase):
         self.view.centerOn(15,-5)
         self.assertTrue(any(item.isVisible() for item in self.view.political.label_items.values()))
 
-    def test_cjk_glyph_fill_remains_visible_above_white_halo(self):
+    def test_cjk_warm_glyph_fill_remains_visible_above_dark_halo(self):
         source=QRectF(-1,-11,32,12)
         image=render_map(self.view,source,960)
         placements=self.view.political.layout_labels(source,30,960,360)
@@ -338,10 +338,10 @@ class PoliticalUITests(unittest.TestCase):
             for y in range(rect.top(),rect.bottom()+1):
                 for x in range(rect.left(),rect.right()+1):
                     color=image.pixelColor(x,y)
-                    dark+=color.red()<60 and color.green()<75 and color.blue()<90
-                    white+=color.red()>235 and color.green()>235 and color.blue()>230
-            self.assertGreater(dark,rect.width()*rect.height()*0.12)
-            self.assertGreater(white,20)
+                    dark+=color.red()<100 and color.green()<110 and color.blue()<120
+                    white+=color.name()=='#ece6da'
+            self.assertGreater(white,rect.width()*rect.height()*0.12)
+            self.assertGreater(dark,20)
 
 
 if __name__=='__main__':

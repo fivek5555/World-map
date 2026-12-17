@@ -104,7 +104,7 @@ class ADM1Tests(unittest.TestCase):
         QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=point)
         self.assertIsNotNone(view.selected_id)
         selected = view.selected_id
-        self.assertTrue(all(item.brush().color().name() == "#f4bc58" for item in view.feature_items[selected]))
+        self.assertTrue(all(item.brush().color().name() == "#e6bc68" for item in view.feature_items[selected]))
         QTest.keyClick(view, Qt.Key.Key_Escape)
         self.assertIsNone(view.selected_id)
         QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=point)
@@ -122,7 +122,7 @@ class ADM1Tests(unittest.TestCase):
         self.assertGreater(len(alaska.polygons), 1)
         self.view.select_feature(alaska.feature_id)
         self.assertEqual(len(self.view.feature_items[alaska.feature_id]),len(alaska.polygons))
-        self.assertTrue(all(i.brush().color().name()=="#f4bc58" for i in self.view.feature_items[alaska.feature_id]))
+        self.assertTrue(all(i.brush().color().name()=="#e6bc68" for i in self.view.feature_items[alaska.feature_id]))
 
     def test_independent_layers_and_visibility(self):
         view = self.view
@@ -157,7 +157,7 @@ class ADM1Tests(unittest.TestCase):
             self.assertEqual(view.feature_at(QPointF(x,-5)).feature_id,seam.feature_id)
         view.select_feature(feature.feature_id)
         self.assertEqual(len(view.feature_items[feature.feature_id]),2)
-        self.assertTrue(all(i.brush().color().name()=="#f4bc58" for i in view.feature_items[feature.feature_id]))
+        self.assertTrue(all(i.brush().color().name()=="#e6bc68" for i in view.feature_items[feature.feature_id]))
         class BlueStyle:
             def fill_color(self, feature):
                 return "#123456"

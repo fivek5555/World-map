@@ -66,6 +66,27 @@ class EditingUITests(unittest.TestCase):
         self.app.processEvents()
         QTest.mouseClick(view.viewport(),Qt.MouseButton.LeftButton,pos=view.mapFromScene(QPointF(116.4,-39.9)))
 
+    def test_toolbar_search_and_country_recommendation(self):
+        from worldforge.interface import PALETTE, suggested_color
+        w = self.window
+        panel = w.country_panel
+        for key in ('select','brush','erase','browse'):
+            w.tool_actions[key].trigger()
+            self.assertEqual(w.map_view.tool,key)
+            self.assertTrue(w.tool_actions[key].isChecked())
+        w.create_country('甲',PALETTE[0])
+        self.assertNotEqual(suggested_color(w),PALETTE[0])
+        panel.search.setText('乙')
+        w.create_country('乙',PALETTE[1])
+        self.assertTrue(panel.countries.item(0).isHidden())
+        self.assertFalse(panel.countries.item(1).isHidden())
+        panel.search.clear()
+        self.assertFalse(panel.countries.item(0).isHidden())
+        panel.toggleViewAction().trigger()
+        self.assertFalse(panel.isVisible())
+        panel.toggleViewAction().trigger()
+        self.assertTrue(panel.isVisible())
+
     def test_same_selected_region_can_be_transferred_and_cleared(self):
         window=self.window
         first=window.create_country("甲国","#112233")
@@ -100,7 +121,7 @@ class EditingUITests(unittest.TestCase):
         self.assertTrue(all(i.brush().color().name()=="#123456" for i in items))
         window.map_view.select_feature(self.alaska.feature_id)
         window._apply_edit(window.editor.update_country(cid,color="#fedcba"))
-        self.assertTrue(all(i.brush().color().name()=="#f4bc58" for i in items))
+        self.assertTrue(all(i.brush().color().name()=="#e6bc68" for i in items))
         window.map_view.select_feature(None)
         self.assertTrue(all(i.brush().color().name()=="#fedcba" for i in items))
         window.map_view.setFocus()
@@ -142,7 +163,7 @@ class EditingUITests(unittest.TestCase):
         self.assertEqual(window.editor.project.ownership,{self.beijing.feature_id:cid})
         self.assertEqual(window.editor.project.current_country_id,cid)
         self.assertFalse(window.editor.can_undo)
-        self.assertTrue(all(i.brush().color().name()=="#c9d4b4" for i in window.map_view.feature_items[self.alaska.feature_id]))
+        self.assertTrue(all(i.brush().color().name()=="#a8a092" for i in window.map_view.feature_items[self.alaska.feature_id]))
         window._apply_edit(window.editor.update_country(cid,color="#abcdef"))
         path.write_bytes(b"modified externally")
         with patch("worldforge.editing.QMessageBox.critical") as dialog:

@@ -37,6 +37,18 @@ class LargeTileTests(unittest.TestCase):
         v.fitInView(QRectF(-1,-3,4,4), Qt.AspectRatioMode.KeepAspectRatio)
         self.app.processEvents()
 
+    def test_theme_switch_clears_fallback_without_mutating_countries(self):
+        from worldforge.interface import ocean
+        colors = dict(self.ed.project.countries)
+        self.v.viewport().repaint()
+        self.assertTrue(self.te.cache)
+        for dark, color in [(True,'#33485d'),(False,'#4a627a')]:
+            ocean(self.v,dark)
+            self.assertFalse(self.te.cache or self.te._coord_fallback or self.te._pending_keys)
+            self.assertEqual(self.v.backgroundBrush().color().name(),color)
+            self.v.viewport().repaint()
+            self.assertEqual(colors,self.ed.project.countries)
+
     def test_resident_fallback_only_and_small_budget(self):
         te = self.te
         te.clear()

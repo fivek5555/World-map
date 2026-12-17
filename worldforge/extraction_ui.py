@@ -204,9 +204,9 @@ class ExtractionMixin:
         self.layer_actions['ADM1'].toggled.connect(self._active_layer_visibility)
 
     def _update_historical_selection_info(self):
-        if not hasattr(self, 'historical_selection_info'):
+        if self.editor.stroke_active or not hasattr(self, 'historical_selection_info'):
             return
-        custom = self.editor.project.custom_features is not None
+        custom = self.editor.project.custom_features is not None and not self.editor.project.cow
         self.historical_selection_info.setVisible(custom)
         self.historical_hover_info.setVisible(custom)
         if custom:
@@ -217,7 +217,7 @@ class ExtractionMixin:
 
     def _historical_pointer(self, position):
         self._historical_pointer_position = position
-        if not hasattr(self, 'historical_hover_info') or self.editor.project.custom_features is None:
+        if not hasattr(self, 'historical_hover_info') or self.editor.project.custom_features is None or self.editor.project.cow:
             return
         hover_id = ''
         if getattr(self, 'batch_dialog', None):
@@ -285,7 +285,8 @@ class ExtractionMixin:
         if self.editor.project.cow is not None:
             context.visibility['modern'] = False
         if context.custom_active:
-            self._last_custom_context = self.active_geography
+            if self.editor.project.cow is None:
+                self._last_custom_context = self.active_geography
         else:
             workspace = self.geographies.get(getattr(self, '_last_custom_context', None))
             if workspace:
