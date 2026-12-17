@@ -14,24 +14,20 @@ class TerritoryRoute:
     span: float
     stations: tuple[tuple[float, float], ...]  # projected distance, perpendicular offset
     curved: bool
+    turn: float = 0.
 
     def point(self, along, *, curve=False, shift=0.0):
-        stations = self.stations
-        if curve and len(stations) >= 2:
-            for index in range(len(stations)-1):
-                a,b = stations[index:index+2]
-                if along <= b[0] or index == len(stations)-2:
-                    fraction = max(0.0,min(1.0,(along-a[0])/(b[0]-a[0])))
-                    offset = a[1]*(1-fraction)+b[1]*fraction
-                    slope = (b[1]-a[1])/(b[0]-a[0])
-                    break
-        else:
-            offset=stations[len(stations)//2][1]
-            slope=0.0
-        u,v=self.axis
-        return ((self.center[0]+u*along-v*(offset+shift),
-                 self.center[1]+v*along+u*(offset+shift)),
-                degrees(atan2(-v-u*slope,u-v*slope)))
+        # Use one circular arc for the entire viewport-dependent label too.
+        # A straight candidate shares a single direction for every glyph.
+        u,v = self.axis
+        offset = self.stations[len(self.stations)//2][1] + shift
+        angle = atan2(v,u)
+        delta = self.turn * along / self.span if curve else 0.
+        half = delta*.5
+        chord = along * sin(half)/half if half else along
+        return ((self.center[0]-v*offset + chord*cos(angle+half),
+                 self.center[1]+u*offset + chord*sin(angle+half)),
+                -degrees(angle+delta))
 
 
 def _lines(geometry):
@@ -103,4 +99,9 @@ def analyze_component(polygon):
         smooth.append((along,offset))
     offsets=[value for _,value in smooth]
     curved=max(offsets)-min(offsets)>span*.025
-    return TerritoryRoute((x,y),(u,v),span,tuple(smooth),curved)
+    turn = 0.
+    if curved:
+        stations = np.array([pos/span for pos,_ in smooth])
+        bend = np.polyfit(stations,offsets,2)[0]
+        turn = float(np.clip(2*bend/span, -pi/6, pi/6))
+    return TerritoryRoute((x,y),(u,v),span,tuple(smooth),curved,turn)

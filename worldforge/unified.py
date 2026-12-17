@@ -29,6 +29,7 @@ def differences(normal, cut):
     def count(a,b):
         return sum(a.get(k)!=b.get(k) for k in a.keys() | b.keys())
     return {
+        "阵营":count(normal.factions,cut.factions),
         "国家":count(normal.countries,cut.countries),
         "归属":count(normal.ownership,cut.ownership),
         "地区":count(regions(normal),regions(cut)),

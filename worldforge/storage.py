@@ -39,9 +39,18 @@ def _pairs(pairs):
     return result
 
 
+def _write_factions(project, payload):
+    # Keep legacy records byte-compatible when the project has no factions.
+    for country in payload['countries']:
+        if country['faction_id'] is None:
+            del country['faction_id']
+    if project.factions:
+        payload['factions'] = [asdict(f) for f in project.factions.values()]
+
+
 def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow_cow=False):
     fields = {"dataset", "countries", "ownership", "current_country_id"}
-    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers', 'regions', 'custom_features', 'context_visibility'}:
+    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers', 'regions', 'custom_features', 'context_visibility', 'factions'}:
         raise ProjectError("项目字段不完整或无法识别")
     metadata = payload["dataset"]
     if not isinstance(metadata, dict):
@@ -110,11 +119,26 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow
                 raise ValueError('存档范围、年份、层级或来源与地理依赖不一致')
         except ValueError as exc:
             raise ProjectError(str(exc)) from exc
+    from .project import Faction
+    factions = {}
+    records = payload.get('factions', [])
+    if not isinstance(records, list):
+        raise ProjectError('阵营列表无效')
+    for record in records:
+        if not isinstance(record, dict) or set(record) != {'faction_id','name','color'}:
+            raise ProjectError('阵营记录无效')
+        fid = record['faction_id']
+        try:
+            if not isinstance(fid, str) or str(UUID(fid)) != fid or fid in factions:
+                raise ValueError('阵营 ID 无效或重复')
+            factions[fid] = Faction(fid,valid_name(record['name'], '阵营'),valid_color(record['color']))
+        except ValueError as exc:
+            raise ProjectError(str(exc)) from exc
     countries = {}
     if not isinstance(payload["countries"],list):
         raise ProjectError("国家列表无效")
     for item in payload["countries"]:
-        if not isinstance(item,dict) or set(item) != {"country_id","name","color"}:
+        if not isinstance(item,dict) or set(item)-{"faction_id"} != {"country_id","name","color"}:
             raise ProjectError("国家记录无效")
         cid = item["country_id"]
         try:
@@ -125,7 +149,10 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow
             raise ProjectError(str(exc)) from exc
         if cid in countries:
             raise ProjectError("国家ID重复")
-        countries[cid] = Country(cid,name,color)
+        fid = item.get('faction_id')
+        if fid is not None and (not isinstance(fid,str) or fid not in factions):
+            raise ProjectError('国家引用了不存在的阵营')
+        countries[cid] = Country(cid,name,color,fid)
     owners = payload["ownership"]
     if not isinstance(owners,dict):
         raise ProjectError("领土归属表无效")
@@ -178,7 +205,7 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow
     if (not isinstance(visibility, dict) or set(visibility) - {'modern', 'historical'}
             or any(type(value) is not bool for value in visibility.values())):
         raise ProjectError('地理参考图层显示设置无效')
-    return Project(dataset,countries,dict(owners),current,geography,references,{r.region_id:r for r in regions},custom_features,dict(visibility))
+    return Project(dataset,countries,dict(owners),current,geography,references,{r.region_id:r for r in regions},custom_features,dict(visibility),factions=factions)
 
 
 def encode_project(project):
@@ -200,6 +227,7 @@ def encode_project(project):
             raw['member_feature_ids'] = list(raw['member_feature_ids'])
     if project.custom_features is not None:
         payload['custom_features'] = [asdict(feature) for feature in project.custom_features]
+    _write_factions(project,payload)
     _validate_payload(payload)
     envelope = {"format":"WorldForgeProject", "schema_version":6 if project.custom_features is not None else 5 if project.regions else 4 if project.reference_layers else (3 if project.geography_metadata else (2 if isinstance(project.dataset, HistoricalRef) else 1)), "payload":payload,
                 "sha256":hashlib.sha256(_canonical(payload)).hexdigest()}

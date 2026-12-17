@@ -20,15 +20,23 @@ class DatasetRef:
 
 
 @dataclass(frozen=True)
-class Country:
-    country_id: str
+class Faction:
+    faction_id: str
     name: str
     color: str
 
 
-def valid_name(value):
+@dataclass(frozen=True)
+class Country:
+    country_id: str
+    name: str
+    color: str
+    faction_id: str | None = None
+
+
+def valid_name(value, subject="国家"):
     if not isinstance(value, str) or not value.strip() or len(value.strip()) > 80:
-        raise ValueError("国家名称须为1至80个字符")
+        raise ValueError(f"{subject}名称须为1至80个字符")
     return value.strip()
 
 
@@ -51,6 +59,15 @@ class Project:
     custom_features: tuple | None = None
     context_visibility: dict = field(default_factory=dict)
     cow: object | None = None
+    factions: dict[str, Faction] = field(default_factory=dict)
+
+    def map_color(self, country_id, faction_mode=False):
+        if country_id is None:
+            return "#a8a092"
+        country = self.countries[country_id]
+        if not faction_mode:
+            return country.color
+        return self.factions[country.faction_id].color if country.faction_id else "#9b9fa2"
 
     def counts(self):
         return Counter(self.ownership.values())
@@ -67,8 +84,8 @@ class Change:
 class Command:
     kind: str
     key: str
-    before: Country | Region | str | tuple[ReferenceLayer, ...] | None
-    after: Country | Region | str | tuple[ReferenceLayer, ...] | None
+    before: Country | Faction | Region | str | tuple[ReferenceLayer, ...] | None
+    after: Country | Faction | Region | str | tuple[ReferenceLayer, ...] | None
 
 
 @dataclass(frozen=True)
@@ -140,6 +157,35 @@ class Editor:
         event = self._execute(Command("country", country_id, None, country))
         self.set_current(country_id)
         return country_id, event
+
+    def create_faction(self, name, color):
+        fid = str(uuid4())
+        faction = Faction(fid, valid_name(name, "阵营"), valid_color(color))
+        return fid, self._execute(Command('faction', fid, None, faction))
+
+    def update_faction(self, fid, *, name=None, color=None):
+        old = self.project.factions[fid]
+        new = replace(old, name=old.name if name is None else valid_name(name, "阵营"),
+                      color=old.color if color is None else valid_color(color))
+        return self._execute(Command('faction', fid, old, new))
+
+    def transfer_members(self, country_ids, fid):
+        if fid is not None and fid not in self.project.factions:
+            raise ValueError('目标阵营不存在')
+        commands = []
+        for cid in dict.fromkeys(country_ids):
+            if cid not in self.project.countries:
+                raise ValueError('成员国不存在')
+            c = self.project.countries[cid]
+            if c.faction_id != fid:
+                commands.append(Command('country', cid, c, replace(c, faction_id=fid)))
+        return self._execute(CommandGroup(tuple(commands), '调整阵营成员'))
+
+    def delete_faction(self, fid):
+        commands = [Command('country', c.country_id, c, replace(c, faction_id=None))
+                    for c in self.project.countries.values() if c.faction_id == fid]
+        commands.append(Command('faction', fid, self.project.factions[fid], None))
+        return self._execute(CommandGroup(tuple(commands), '解散阵营'))
 
     def create_region(self, name, members, description=''):
         self._ensure_idle()
@@ -288,6 +334,16 @@ class Editor:
                     value = replace(value, dataset_id=self.project.dataset.dataset_id)
                 self.project.regions[command.key] = value
             return Change()
+        if command.kind == 'faction':
+            if value is None:
+                self.project.factions.pop(command.key, None)
+            else:
+                self.project.factions[command.key] = value
+            if command.before and command.after and command.before.color != command.after.color:
+                ids = frozenset(i for i, cid in self.project.ownership.items()
+                                if self.project.countries[cid].faction_id == command.key)
+                return Change(ids, True)
+            return Change()
         if command.kind == 'references':
             self.project.reference_layers = list(value)
             return Change()
@@ -339,6 +395,8 @@ class TerritoryStyle:
     def __init__(self, editor):
         self.editor = editor
 
+    faction_mode = False
+
     def fill_color(self, feature):
         owner = self.editor.project.ownership.get(feature.feature_id)
-        return self.editor.project.countries[owner].color if owner else "#a8a092"
+        return self.editor.project.map_color(owner, self.faction_mode)

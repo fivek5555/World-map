@@ -352,7 +352,7 @@ class MapTileEngine:
             painter.setPen(Qt.PenStyle.NoPen)
             for cid, path in overlay.paths.items():
                 if query_rect.intersects(path.boundingRect()):
-                    painter.setBrush(QColor(overlay.project.countries[cid].color))
+                    painter.setBrush(QColor(overlay.project.map_color(cid,view.display_mode=='faction')))
                     painter.drawPath(path)
             if not overlay.border_item.path().isEmpty():
                 painter.setPen(overlay.border_item.pen())
@@ -476,7 +476,7 @@ class MapTileEngine:
             painter.restore()
 
         # 4. 国名标签：fixed 模式直接按地理变换绘制分级位图缓存的固定国名；其余模式沿用屏幕 DPI 位图缓存
-        if view.political.label_policy.mode == 'fixed':
+        if view.political.label_band() == 'fixed':
             fixed_items = view.political.fixed_label_items
             if fixed_items:
                 option = QStyleOptionGraphicsItem()

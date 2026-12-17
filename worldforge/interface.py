@@ -54,7 +54,10 @@ def ocean(view,dark):
 
 
 def arrange(w,advanced):
+    from .faction_ui import FactionDock
     panel = w.country_panel
+    w.faction_dock = FactionDock(w)
+    w.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea,w.faction_dock)
     panel.setWindowTitle('国家')
     panel.setMaximumWidth(278)
     panel.countries.setUniformItemSizes(True)
@@ -67,6 +70,8 @@ def arrange(w,advanced):
     w.region_dock.setWindowTitle('地区')
     w.tabifyDockWidget(panel,w.region_dock)
     w.region_dock.hide()
+    w.tabifyDockWidget(panel,w.faction_dock)
+    w.faction_dock.hide()
     panel.show()
     advanced.addAction(w.reference_dock.toggleViewAction())
     layers = QMenu('图层',w)
@@ -111,8 +116,12 @@ def arrange(w,advanced):
         top.addAction(action)
     top.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
     top.addSeparator()
-    for dock in (panel,w.region_dock):
-        top.addAction(dock.toggleViewAction())
+    top.addWidget(w.display_selector)
+    top.addSeparator()
+    for dock in (panel,w.faction_dock,w.region_dock):
+        action = dock.toggleViewAction()
+        action.triggered.connect(lambda visible,d=dock: d.raise_() if visible else None)
+        top.addAction(action)
     button = QToolButton()
     button.setText('图层')
     button.setMenu(layers)

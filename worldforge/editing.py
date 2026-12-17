@@ -67,6 +67,8 @@ class EditingMixin(VisualizationMixin):
     def _refresh_editor_ui(self):
         ready=self._is_editor_ready()
         self.country_panel.refresh(self.editor,ready,len(self.map_view.selected_ids))
+        if hasattr(self,'faction_dock'):
+            self.faction_dock.refresh(ready)
         self.undo_action.setEnabled(ready and self.editor.can_undo)
         self.redo_action.setEnabled(ready and self.editor.can_redo)
         for action in self.project_actions.values():
@@ -103,6 +105,7 @@ class EditingMixin(VisualizationMixin):
         affected=set(self.editor.project.ownership)|set(editor.project.ownership)
         self.editor=editor
         self.map_view.layers["ADM1"].style=TerritoryStyle(editor)
+        self.map_view.layers["ADM1"].style.faction_mode = self.map_view.display_mode == 'faction'
         self._apply_edit(Change(frozenset(affected),True))
 
     def create_country(self,name,color):

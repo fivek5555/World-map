@@ -8,7 +8,8 @@ import tempfile
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor,QImage,QPainter,QPen,QTransform
 
-from .political_view import border_pen,label_pen,paint_fixed_label
+from .political_view import border_pen,paint_text_ink,paint_fixed_label
+from .faction_map import label_weight
 
 
 def render_map(view,source,width=2400):
@@ -96,7 +97,7 @@ def render_map(view,source,width=2400):
             painter.setPen(Qt.PenStyle.NoPen)
             for cid,path in ({} if lod_active else overlay.paths).items():
                 if not source.intersects(path.boundingRect()): continue
-                painter.setBrush(QColor(overlay.project.countries[cid].color))
+                painter.setBrush(QColor(overlay.project.map_color(cid,view.display_mode=='faction')))
                 painter.drawPath(path)
             painter.setPen(border_pen())
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -114,12 +115,15 @@ def render_map(view,source,width=2400):
             context.paint(painter, 'historical', source=source)
         # Names follow the independent strategic scale policy in every map mode.
         if overlay.labels_visible():
-            band=overlay.label_policy.visible_band()
+            band=overlay.label_band()
             if band=='fixed':
+                from .map_view import WORLD_RECT
+                visible_scale = view.transform().m11() if source != WORLD_RECT else min(scale,12.)
                 for label in overlay.fixed_labels():
                     bounds=label.path.boundingRect().translated(label.anchor)
                     if not source.intersects(bounds): continue
                     painter.save()
+                    painter.setOpacity(label_weight(label.layout_kind,visible_scale,label.fade_at))
                     painter.translate(label.anchor)
                     paint_fixed_label(painter,label.path,label.geo_height,scale,for_export=True)
                     painter.restore()
@@ -129,12 +133,7 @@ def render_map(view,source,width=2400):
                 for placement in placements:
                     painter.save()
                     painter.translate(placement.pixel_center)
-                    painter.setPen(label_pen())
-                    painter.setBrush(Qt.BrushStyle.NoBrush)
-                    painter.drawPath(placement.path)
-                    painter.setPen(Qt.PenStyle.NoPen)
-                    painter.setBrush(QColor('#ece6da'))
-                    painter.drawPath(placement.path)
+                    paint_text_ink(painter, placement.path)
                     painter.restore()
     finally:
         painter.end()

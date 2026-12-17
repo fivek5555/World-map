@@ -61,7 +61,7 @@ class RegionOverlay:
             selected = bool(members & view.selected_ids)
             owners = {project.ownership.get(fid) for fid in members}
             owner = next(iter(owners)) if len(owners) == 1 else None
-            color = project.countries[owner].color if owner else ('#a8a092' if len(owners) == 1 else '#b9bec6')
+            color = project.map_color(owner,self.view.display_mode=='faction') if owner else ('#a8a092' if len(owners) == 1 else '#b9bec6')
             pen = QPen(QColor('#e6bc68' if selected else '#76504a42'), 1.5 if selected else .7)
             pen.setCosmetic(True)
             item.setPen(pen)
@@ -95,7 +95,7 @@ class RegionOverlay:
             members = project.regions[key].member_feature_ids
             owners = {project.ownership.get(fid) for fid in members}
             owner = next(iter(owners)) if len(owners) == 1 else None
-            painter.setBrush(QColor(project.countries[owner].color if owner else '#a8a092' if len(owners) == 1 else '#b9bec6'))
+            painter.setBrush(QColor(project.map_color(owner,self.view.display_mode=='faction') if owner else '#a8a092' if len(owners) == 1 else '#b9bec6'))
             pen = QPen(QColor('#76504a42'), .7)
             pen.setCosmetic(True)
             painter.setPen(pen)

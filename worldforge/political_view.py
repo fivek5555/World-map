@@ -1,13 +1,11 @@
 """Political overlay and shared on-screen/export label placement."""
 from collections import OrderedDict
 from dataclasses import dataclass
-from math import atan2, cos, degrees, log2, radians, sin, sqrt, hypot, ceil
+from math import log2, sqrt, hypot, ceil
 from unicodedata import combining
 
-import numpy as np
-
-from PySide6.QtCore import QPointF,QRectF,Qt,QTimer
-from PySide6.QtGui import QColor,QFont,QFontMetricsF,QPainter,QPainterPath,QPen,QPixmap,QTransform
+from PySide6.QtCore import QPointF,QRect,QRectF,Qt,QTimer
+from PySide6.QtGui import QColor,QFont,QFontMetricsF,QImage,QPainter,QPainterPath,QPen,QPixmap,QTransform
 from PySide6.QtWidgets import QGraphicsItem,QGraphicsPathItem
 from shapely import clip_by_rect, prepare, simplify, STRtree
 from shapely.geometry import box, Point
@@ -16,7 +14,9 @@ from .political_geometry import PoliticalGeometry, polygon_parts
 from shapely.ops import polylabel
 from .country_labels import CountryLabelPolicy
 from .label_geometry import analyze_component
+from .label_territory import land_groups, spine, lettering
 from .cache import BoundedCache
+from .faction_map import FactionGeometry, label_weight
 
 
 def geometry_path(geometry):
@@ -48,11 +48,39 @@ def border_pen():
     return pen
 
 
-def label_pen():
-    pen=QPen(QColor('#17212d'),2.2)
+def map_font(size):
+    font = QFont()
+    font.setFamilies(['Source Han Sans SC', 'Source Han Sans CN', 'Noto Sans SC',
+                      'Noto Sans CJK SC', 'Microsoft YaHei UI', 'Microsoft YaHei'])
+    font.setWeight(QFont.Weight.Medium)
+    font.setPixelSize(size)
+    return font
+
+
+def _outline_width(height):
+    return max(.8, min(2., height*.066))
+
+
+def _new_text_path():
+    # CJK strokes can overlap. Keep this separate from geographic ring parity.
+    path = QPainterPath()
+    path.setFillRule(Qt.FillRule.WindingFill)
+    return path
+
+
+def label_pen(width=1.2):
+    color = QColor('#17212d')
+    color.setAlphaF(.68)
+    pen = QPen(color, width)
     pen.setJoinStyle(Qt.PenJoinStyle.BevelJoin)
     pen.setCosmetic(True)
     return pen
+
+
+def paint_text_ink(painter, path, width=1.2):
+    """Cover internal stroke edges with solid ink before fading the whole label."""
+    painter.strokePath(path, label_pen(width))
+    painter.fillPath(path, QColor('#ece6da'))
 
 
 FIXED_CANONICAL_PX = 64.0
@@ -66,6 +94,7 @@ class FixedGeoLabel:
     anchor: QPointF
     geo_height: float
     layout_kind: str = 'axis'
+    fade_at: float = 18.
 
 
 def _fixed_label_alpha(px_h: float, *, for_export: bool = False) -> tuple[float, float]:
@@ -89,30 +118,49 @@ def _fixed_label_alpha(px_h: float, *, for_export: bool = False) -> tuple[float,
 
 
 def paint_fixed_label(painter, path: QPainterPath, geo_height: float, scale: float, *, for_export: bool = False):
-    """按当前缩放比例矢量绘制地理坐标固定国名（用于高清 PNG 导出与无缓存回退）。"""
+    """Composite at target resolution for PNG and the uncached screen fallback."""
     if path.isEmpty() or scale <= 0.0:
         return
     px_h = geo_height * scale
-    alpha, fade_out = _fixed_label_alpha(px_h, for_export=for_export)
-    if alpha <= 0.02:
+    alpha, _ = _fixed_label_alpha(px_h, for_export=for_export)
+    if alpha <= .02 or painter.opacity() == 0:
         return
 
-    stroke_w = max(1.0, min(3.6, px_h * 0.115))
-    stroke_color = QColor('#17212d')
-    stroke_color.setAlphaF(min(1.0, alpha * (0.45 + 0.50 * fade_out)))
-    pen = QPen(stroke_color, stroke_w)
-    pen.setCosmetic(True)
-    pen.setJoinStyle(Qt.PenJoinStyle.BevelJoin)
+    # Rasterize the original curves at output resolution. Applying opacity to
+    # pen and brush separately would expose internal edges at stroke crossings.
+    device = painter.device()
+    dpr = device.devicePixelRatioF()
+    transform = painter.deviceTransform()
+    width = _outline_width(px_h) * dpr
+    pad = ceil(width) + 2
+    bounds = transform.mapRect(path.boundingRect()).toAlignedRect()
+    bounds = bounds.adjusted(-pad,-pad,pad,pad).intersected(QRect(0,0,device.width(),device.height()))
+    if bounds.isEmpty():
+        return
 
-    fill_color = QColor('#ece6da')
-    fill_color.setAlphaF(alpha)
-
-    painter.setPen(pen)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawPath(path)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(fill_color)
-    painter.drawPath(path)
+    painter.save()
+    try:
+        painter.resetTransform()
+        painter.scale(1/dpr, 1/dpr)
+        painter.setOpacity(painter.opacity()*alpha)
+        # Bound temporary memory for close-up, high-resolution exports.
+        rows = max(1, (2 * 1024 * 1024) // bounds.width())
+        for y in range(bounds.top(), bounds.bottom()+1, rows):
+            height = min(rows, bounds.bottom()+1-y)
+            layer = QImage(bounds.width(), height, QImage.Format.Format_ARGB32_Premultiplied)
+            if layer.isNull():
+                raise ValueError('无法分配地图文字图层')
+            layer.fill(Qt.GlobalColor.transparent)
+            ink = QPainter(layer)
+            try:
+                ink.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                ink.setTransform(transform * QTransform.fromTranslate(-bounds.left(), -y))
+                paint_text_ink(ink, path, width)
+            finally:
+                ink.end()
+            painter.drawImage(bounds.left(), y, layer)
+    finally:
+        painter.restore()
 
 
 class FixedGeoLabelItem(QGraphicsPathItem):
@@ -123,6 +171,7 @@ class FixedGeoLabelItem(QGraphicsPathItem):
         super().__init__(label.path)
         self.geo_height = label.geo_height
         self.layout_kind = label.layout_kind
+        self.fade_at = label.fade_at
         self._cache_bucket = None
         self._cache_pixmap = None
         self._cache_local_rect = QRectF()
@@ -131,6 +180,7 @@ class FixedGeoLabelItem(QGraphicsPathItem):
     def update_label(self, label: FixedGeoLabel):
         self.geo_height = label.geo_height
         self.layout_kind = label.layout_kind
+        self.fade_at = label.fade_at
         self._cache_bucket = None
         self._cache_pixmap = None
         self.setPath(label.path)
@@ -157,7 +207,7 @@ class FixedGeoLabelItem(QGraphicsPathItem):
             raw_w = geo_bounds.width() * render_scale
             raw_h = geo_bounds.height() * render_scale
         logical_px_h = (self.geo_height * render_scale) / max(1.0, dpr)
-        stroke_phys = max(1.1, min(3.6, logical_px_h * 0.115)) * max(1.0, dpr)
+        stroke_phys = _outline_width(logical_px_h) * max(1.0, dpr)
         pad = ceil(stroke_phys) + 2
         pw = max(1, ceil(raw_w) + pad * 2)
         ph = max(1, ceil(raw_h) + pad * 2)
@@ -174,15 +224,7 @@ class FixedGeoLabelItem(QGraphicsPathItem):
                 pad - geo_bounds.left() * render_scale,
                 pad - geo_bounds.top() * render_scale,
             ))
-            pen = QPen(QColor('#17212d'), stroke_phys)
-            pen.setCosmetic(True)
-            pen.setJoinStyle(Qt.PenJoinStyle.BevelJoin)
-            p.setPen(pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(path)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor('#ece6da'))
-            p.drawPath(path)
+            paint_text_ink(p, path, stroke_phys)
         finally:
             p.end()
 
@@ -203,7 +245,9 @@ class FixedGeoLabelItem(QGraphicsPathItem):
         if scale <= 0.0:
             return
         px_h = self.geo_height * scale
+        weight = label_weight(self.layout_kind, scale, self.fade_at)
         alpha, _ = _fixed_label_alpha(px_h, for_export=False)
+        alpha *= weight
         if alpha <= 0.02:
             return
         dev = painter.device()
@@ -217,7 +261,10 @@ class FixedGeoLabelItem(QGraphicsPathItem):
             painter.drawPixmap(self._cache_local_rect, self._cache_pixmap, src)
             painter.restore()
             return
+        painter.save()
+        painter.setOpacity(painter.opacity()*weight)
         paint_fixed_label(painter, self.path(), self.geo_height, scale, for_export=False)
+        painter.restore()
 
 
 class CountryLabelItem(QGraphicsPathItem):
@@ -249,23 +296,13 @@ class CountryLabelItem(QGraphicsPathItem):
                 p = QPainter(pm)
                 p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
                 p.translate(-bounds.topLeft())
-                p.setPen(label_pen())
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawPath(path)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor('#ece6da'))
-                p.drawPath(path)
+                paint_text_ink(p, path)
                 p.end()
                 self._cache_pixmap = pm
                 self._cache_origin = bounds.topLeft()
                 self._cache_dpr = dpr
             else:
-                painter.setPen(label_pen())
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPath(path)
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor('#ece6da'))
-                painter.drawPath(path)
+                paint_text_ink(painter, path)
                 return
         painter.drawPixmap(self._cache_origin, self._cache_pixmap)
 
@@ -302,6 +339,7 @@ class PoliticalOverlay:
         self.label_items={}
         self.fixed_label_items={}
         self.fixed_geo_cache={}
+        self.blocs=FactionGeometry()
         self.fixed_computations=0
         self.paths={}
         self.text_paths=BoundedCache(256)
@@ -336,6 +374,7 @@ class PoliticalOverlay:
         self.label_items.clear()
         self.fixed_label_items.clear()
         self.fixed_geo_cache.clear()
+        self.blocs=FactionGeometry()
         self.paths.clear()
         self.layout_cache.clear()
         self.component_metrics.clear()
@@ -352,7 +391,7 @@ class PoliticalOverlay:
 
     def active(self):
         layer=self.view.layers.get('ADM1')
-        return bool((self.view.display_mode=='political' or getattr(self.view, 'lod', None) and self.view.lod.enabled) and layer and layer.visible and layer.ready and self.project is not None)
+        return bool((self.view.display_mode in ('political','faction') or getattr(self.view, 'lod', None) and self.view.lod.enabled) and layer and layer.visible and layer.ready and self.project is not None)
 
     def _sync_legacy_items(self, changed=None):
         """仅在非 LOD 模式下按需同步旧版国家填充与国界图元，避免与 DetailController 重复构建。"""
@@ -371,7 +410,7 @@ class PoliticalOverlay:
                 self.fill_items[cid]=item
             elif cid in changed:
                 item.setPath(self.paths[cid])
-            item.setBrush(QColor(self.project.countries[cid].color))
+            item.setBrush(QColor(self.project.map_color(cid,self.view.display_mode=='faction')))
         if changed or self._legacy_dirty:
             self.border_item.setPath(geometry_path(self.engine.boundary))
         self._legacy_dirty=False
@@ -379,6 +418,8 @@ class PoliticalOverlay:
     def sync(self):
         if self.project is None: return
         changed=self.engine.sync(self.project)
+        if self.view.display_mode=='faction':
+            self.blocs.sync(self.engine.countries,self.project)
         if changed:
             self.layout_cache.clear()
             for cid in changed:
@@ -390,6 +431,8 @@ class PoliticalOverlay:
             label=self.label_items.pop(cid,None)
             if label: self.view.scene().removeItem(label)
         for cid in set(self.fixed_label_items)-set(self.engine.countries):
+            if cid.startswith('bloc-') and self.view.display_mode=='faction':
+                continue
             item=self.fixed_label_items.pop(cid,None)
             if item: self.view.scene().removeItem(item)
             self.fixed_geo_cache.pop(cid,None)
@@ -417,18 +460,16 @@ class PoliticalOverlay:
     def text_path(self,name,size,compact=False):
         key=(name,size,compact)
         if key not in self.text_paths:
-            font=QFont('Microsoft YaHei UI')
-            font.setPixelSize(size)
-            font.setBold(True)
+            font=map_font(size)
             font.setLetterSpacing(QFont.SpacingType.PercentageSpacing,104 if size>=18 else 100)
-            path=QPainterPath()
+            path=_new_text_path()
             # Compact world annotations retain the full name, including CJK.
             lines=[name]
             if compact and len(name)>4:
                 cut=len(name)-2 if len(name)<=8 and name.endswith(('帝国','王国','联邦')) else ceil(len(name)/2)
                 lines=[name[:cut],name[cut:]]
             for index,line in enumerate(lines):
-                glyphs=QPainterPath()
+                glyphs=_new_text_path()
                 glyphs.addText(0,index*size*1.25,font,line)
                 path.addPath(QTransform.fromTranslate(-glyphs.boundingRect().center().x(),0).map(glyphs))
             center=path.boundingRect().center()
@@ -447,14 +488,15 @@ class PoliticalOverlay:
     def _glyph_path(self,character,size):
         key=(character,size)
         if key not in self.glyph_paths:
-            font=QFont('Microsoft YaHei UI')
-            font.setPixelSize(size)
-            font.setBold(True)
-            path=QPainterPath()
+            font=map_font(size)
+            path=_new_text_path()
             path.addText(0,0,font,character)
-            bounds=path.boundingRect()
-            path=QTransform.fromTranslate(-bounds.center().x(),-bounds.center().y()).map(path)
-            advance=QFontMetricsF(font).horizontalAdvance(character)
+            metrics = QFontMetricsF(font)
+            advance = metrics.horizontalAdvance(character)
+            # Use the same typographic baseline for all glyphs, including
+            # short strokes and punctuation, independent of their ink bounds.
+            center_y = (metrics.ascent()-metrics.descent())*.5
+            path = QTransform.fromTranslate(-advance*.5,center_y).map(path)
             self.glyph_paths[key]=(path,max(advance,size*.32))
         return self.glyph_paths[key]
 
@@ -470,11 +512,9 @@ class PoliticalOverlay:
             key=(name,size)
             path=self.word_paths.get(key)
             if path is None:
-                font=QFont('Microsoft YaHei UI')
-                font.setPixelSize(size)
-                font.setBold(True)
+                font=map_font(size)
                 font.setLetterSpacing(QFont.SpacingType.PercentageSpacing,125)
-                path=QPainterPath()
+                path=_new_text_path()
                 path.addText(0,0,font,name)
                 center=path.boundingRect().center()
                 path=QTransform.fromTranslate(-center.x(),-center.y()).map(path)
@@ -525,10 +565,8 @@ class PoliticalOverlay:
             advances=[advance for _,advance in metrics]
             base=sum(advances)
             if base>available: return None
-            # Prefer a gentle bend when the center route supports one. For a
-            # straight fallback, try wider spacing first so names can span a
-            # long, continuous mainland without increasing glyph rotation.
-            for curved in (True,False) if route.curved else (False,):
+            # Try one straight line first, then one gentle arc if necessary.
+            for curved in (False,True) if route.curved else (False,):
                 spacings=(.55,.22) if curved else (.95,.45,.18)
                 for spacing in spacings:
                     gap=min(size*spacing,max(size*.08,(available-base)/(len(glyphs)-1)))
@@ -538,7 +576,7 @@ class PoliticalOverlay:
                         for along_shift in (0.0,route.span*.08,-route.span*.08):
                             if budget[0]>=max_attempts: return None
                             budget[0]+=1
-                            path=QPainterPath()
+                            path=_new_text_path()
                             offset=-length/2
                             centers=[]
                             angles=[]
@@ -550,7 +588,7 @@ class PoliticalOverlay:
                                 along=along_shift+(offset+advance/2)/scale
                                 (x,y),tangent=route.point(along,curve=curved,shift=side_shift)
                                 rotation=max(-25,min(25,tangent))
-                                if curved and abs(tangent)>31:
+                                if curved and abs(tangent)>25:
                                     valid=False; break
                                 dx,dy=(x-anchor_geo[0])*scale,-(y-anchor_geo[1])*scale
                                 drawn=QTransform().translate(dx,dy).rotate(rotation).map(glyph)
@@ -718,215 +756,56 @@ class PoliticalOverlay:
         if len(self.layout_cache)>16: self.layout_cache.popitem(last=False)
         return self.layout_cache[key]
 
-    def _make_smooth_sampler(self, route):
-        """将截面中点拟合为绝无 S 型折线的光滑直线/二次微弧采样器。"""
-        stations = route.stations
-        u, v = route.axis
+    def _territory_label(self, key, group, route, name, *, banner=False):
+        """The same geographic glyph path is used by scene items and PNG export."""
+        chars = self._glyphs(name)
+        size = int(FIXED_CANONICAL_PX)
+        if route is None or len(chars) < 2:
+            part = group.parts[0]
+            center = part.representative_point()
+            word = self.text_path(name, size, compact=False)
+            b = word.boundingRect()
+            height = min(13. if banner else 10., sqrt(group.area)*.35,
+                         (part.bounds[2]-part.bounds[0])*.8*size/max(1.,b.width()),
+                         (part.bounds[3]-part.bounds[1])*.7*size/max(1.,b.height()))
+            path = QTransform.fromScale(height/size,height/size).map(word)
+            return FixedGeoLabel(key,path,QPointF(center.x,-center.y),height,
+                                 'banner' if banner else 'compact')
+
+        glyphs = [self._glyph_path(ch,size) for ch in chars]
+        height, points = lettering(route, [advance/size for _,advance in glyphs], banner)
         cx, cy = route.center
-        alongs = np.array([s[0] for s in stations], dtype=np.float64)
-        offs = np.array([s[1] for s in stations], dtype=np.float64)
-        mid = float((alongs[0] + alongs[-1]) * 0.5)
-        half = max(1e-6, float((alongs[-1] - alongs[0]) * 0.5))
-        t = (alongs - mid) / half
-        # 拟合光滑二次弧 off(t) = c2*t^2 + c1*t + c0 与一阶笔直基线 l1*t + l0
-        c0 = float(np.mean(offs))
-        l1, l0 = (0.0, c0)
-        if len(t) >= 2 and np.ptp(t) > 1e-6:
-            l1, l0 = [float(x) for x in np.polyfit(t, offs, 1)]
-        c2, c1, q0 = 0.0, l1, l0
-        if len(t) >= 3 and np.ptp(t) > 1e-6:
-            c2, c1, q0 = [float(x) for x in np.polyfit(t, offs, 2)]
-
-        # 严格限制拱高与斜率，保证“横跨笔直展开，最多略有自然弧度”，彻底杜绝上下跳跃与 S 弯
-        raw_bend = abs(c2) / max(1e-6, route.span)
-        max_sag = route.span * 0.028
-        damped_c2 = max(-max_sag, min(max_sag, c2 * 0.50))
-        # 对直线基线：若主轴本身接近水平（<= 14°），温和收平斜率避免被局部半岛带歪
-        axis_deg = degrees(atan2(-v, u))
-        max_slope = route.span * 0.03
-        straight_c1 = max(-max_slope, min(max_slope, l1 * 0.35))
-        arc_c1 = max(-max_slope, min(max_slope, c1 * 0.45))
-
-        # 只有真正明显呈弓形的领土且曲率显著时，才优先使用轻微单弧；宽阔横跨领土优先笔直展开
-        prefer_curve = raw_bend >= 0.032 and abs(damped_c2) >= route.span * 0.010
-
-        def sample(along, *, curved=False, shift=0.0, flatten=False):
-            u_norm = (along - mid) / half
-            if flatten:
-                # 近水平笔直基线（用于大横跨国家避免被东/西局部南北突出带成歪斜线）
-                base_off = l0
-                slope = 0.0
-                # 绕中心把轴向温和拉平至最多 ±5°
-                if abs(axis_deg) <= 16.0:
-                    flat_rad = radians(max(-5.0, min(5.0, -axis_deg * 0.30)))
-                    fu, fv = cos(flat_rad), sin(flat_rad)
-                    px = cx + fu * along - fv * (base_off + shift)
-                    py = cy + fv * along + fu * (base_off + shift)
-                    return (px, py), degrees(atan2(-fv, fu))
-            if curved:
-                # 钳位归一化参数防止边缘外推过弯
-                uc = max(-1.15, min(1.15, u_norm))
-                base_off = damped_c2 * uc * uc + arc_c1 * uc + q0
-                slope = (2.0 * damped_c2 * uc + arc_c1) / half
-            else:
-                base_off = straight_c1 * max(-1.15, min(1.15, u_norm)) + l0
-                slope = straight_c1 / half
-            px = cx + u * along - v * (base_off + shift)
-            py = cy + v * along + u * (base_off + shift)
-            angle = degrees(atan2(-v - u * slope, u - v * slope))
-            return (px, py), angle
-
-        return sample, prefer_curve, abs(axis_deg)
+        path = _new_text_path()
+        for (glyph,_), (x,y,angle) in zip(glyphs,points):
+            t = QTransform()
+            t.translate(float(x-cx), float(cy-y))
+            t.rotate(float(angle))
+            t.scale(height/size,height/size)
+            path.addPath(t.map(glyph))
+        curved = abs(points[-1][2]-points[0][2]) > 1e-6
+        kind = 'banner' if banner else ('curve' if curved else 'axis')
+        return FixedGeoLabel(key,path,QPointF(float(cx),float(-cy)),height,kind)
 
     def _build_fixed_geo_label(self, shape, name):
-        """基于国家完整主领土生成焊死在地理坐标上的 HOI4 风格大跨度国名。"""
-        component = shape.components[0]
-        # 仅用于显示排版包含校验的轻量简化多边形，避免对数万海岸顶点反复 covers 拖慢冷构建
-        check_geom = component
-        if len(component.exterior.coords) > 400:
-            simplified = simplify(component, 0.025, preserve_topology=False)
-            if simplified.geom_type == 'MultiPolygon' and simplified.geoms:
-                simplified = max(simplified.geoms, key=lambda g: g.area)
-            if simplified.geom_type == 'Polygon' and not simplified.is_empty and simplified.is_valid:
-                check_geom = simplified
-        prepare(check_geom)
-        key = (shape.country_id, 0)
+        key = (shape.country_id, 'fixed')
         cached = self.territory_routes.get(key)
         if cached is None or cached[0] is not shape:
-            cached = (shape, analyze_component(check_geom))
+            group = land_groups(shape)[0]
+            cached = (shape,group,spine(group))
             self.territory_routes[key] = cached
             self.route_analyses += 1
-        route = cached[1]
-        glyphs = self._glyphs(name)
-        canonical = int(FIXED_CANONICAL_PX)
-        # 大国适度克制字高，保留四周领土呼吸感；小国保持饱满清晰
-        area_h = sqrt(max(component.area, 1e-6)) * 0.24
-        span_h = route.span * 0.19 if route is not None else area_h
-        max_geo_h = max(0.06, min(span_h, area_h))
+        return self._territory_label(shape.country_id,cached[1],cached[2],name)
 
-        # 1. 首选：沿光滑笔直主轴或单弧展开（横跨大国优先笔直，弓形国优先轻缓单弧，绝无 S 弯抖动）
-        if route is not None and len(glyphs) >= 2:
-            sample, prefer_curve, axis_abs_deg = self._make_smooth_sampler(route)
-            metrics = [self._glyph_path(ch, canonical) for ch in glyphs]
-            advances = [adv / FIXED_CANONICAL_PX for _, adv in metrics]
-            base_ratio = sum(advances)
-            avail_span = route.span * 0.78
-            short_name = len(glyphs) <= 2
-            min_gap_ratio = 0.22 if axis_abs_deg > 42.0 else (0.14 if axis_abs_deg > 30.0 else 0.06)
-            # 横跨且倾角较小的领土先尝试拉平笔直基线，再试原主轴笔直，再试温和单弧
-            if prefer_curve:
-                modes = ((True, False), (False, False))
-            elif axis_abs_deg <= 16.0 and route.span >= 12.0:
-                modes = ((False, True), (False, False), (True, False))
-            else:
-                modes = ((False, False), (True, False))
-            factors = (1.0, 0.84, 0.70, 0.58, 0.47, 0.37, 0.28)
-            attempts = 0
-            max_attempts = 180
-            for factor in factors:
-                if attempts >= max_attempts:
-                    break
-                geo_h = max_geo_h * factor
-                if geo_h < 0.03:
-                    break
-                base_w = base_ratio * geo_h
-                if base_w > avail_span:
-                    continue
-                scale_to_geo = geo_h / FIXED_CANONICAL_PX
-                for curved, flatten in modes:
-                    if attempts >= max_attempts:
-                        break
-                    if short_name:
-                        spacings = (0.45, 0.22) if curved else (0.55, 0.26, 0.12)
-                    else:
-                        spacings = (0.55, 0.24) if curved else (0.85, 0.45, 0.20)
-                    for spacing in spacings:
-                        max_gap = (avail_span - base_w) / (len(glyphs) - 1)
-                        gap = min(geo_h * spacing, max(geo_h * min_gap_ratio, max_gap))
-                        total_len = base_w + gap * (len(glyphs) - 1)
-                        if total_len > avail_span * 1.02:
-                            continue
-                        for side_shift in (0.0, -route.span * 0.035, route.span * 0.035):
-                            for along_shift in (0.0, route.span * 0.06, -route.span * 0.06):
-                                if attempts >= max_attempts:
-                                    break
-                                attempts += 1
-                                anchor_geo, _ = sample(along_shift, curved=curved, shift=side_shift, flatten=flatten)
-                                anchor = QPointF(anchor_geo[0], -anchor_geo[1])
-                                path = QPainterPath()
-                                offset = -total_len / 2.0
-                                angles = []
-                                valid = True
-                                for (glyph, _), adv_ratio in zip(metrics, advances):
-                                    adv_geo = adv_ratio * geo_h
-                                    along = along_shift + offset + adv_geo / 2.0
-                                    (gx, gy), tangent = sample(along, curved=curved, shift=side_shift, flatten=flatten)
-                                    if curved and abs(tangent) > 44.0:
-                                        valid = False
-                                        break
-                                    rot = max(-42.0, min(42.0, tangent))
-                                    # 陡斜轴上字身倾角被钳位时，略微拉宽推进步长避免相邻汉字错叠
-                                    tilt_diff = abs(tangent - rot)
-                                    step_extra = adv_geo * 0.28 * sin(radians(min(45.0, tilt_diff))) if tilt_diff > 5.0 else 0.0
-                                    t_glyph = QTransform()
-                                    t_glyph.translate(gx - anchor_geo[0], -(gy - anchor_geo[1]))
-                                    t_glyph.rotate(rot)
-                                    t_glyph.scale(scale_to_geo, scale_to_geo)
-                                    drawn = t_glyph.map(glyph)
-                                    b = drawn.boundingRect()
-                                    mx = b.width() * 0.08
-                                    my = b.height() * 0.08
-                                    footprint = box(
-                                        anchor_geo[0] + b.left() + mx,
-                                        anchor_geo[1] - b.bottom() + my,
-                                        anchor_geo[0] + b.right() - mx,
-                                        anchor_geo[1] - b.top() - my,
-                                    )
-                                    if not check_geom.covers(footprint):
-                                        valid = False
-                                        break
-                                    path.addPath(drawn)
-                                    angles.append(rot)
-                                    offset += adv_geo + gap + step_extra
-                                if not valid:
-                                    continue
-                                if curved and (max(angles) - min(angles) > 18.0
-                                               or any(abs(a - b) > 8.0 for a, b in zip(angles, angles[1:]))):
-                                    continue
-                                return FixedGeoLabel(shape.country_id, path, anchor, geo_h,
-                                                     'curve' if curved else 'axis')
+    def banner_label(self, group, name):
+        key, land, route = group
+        label = self._territory_label(key,land,route,name,banner=True)
+        fade_at = min(90., max(18.,11./max(.001,label.geo_height)))
+        return FixedGeoLabel(key,label.path,label.anchor,label.geo_height,'banner',fade_at)
 
-        # 2. 次选：整词沿主轴旋转放置在最大内切圆中心或骨架中心
-        anchor_pt = shape.anchor(0)
-        word_path = self.text_path(name, canonical, compact=False)
-        word_rot = 0.0
-        if route is not None:
-            word_rot = max(-36.0, min(36.0, route.point(0)[1]))
-        rot_word = QTransform().rotate(word_rot).map(word_path)
-        for pt in ([anchor_pt] + ([Point(route.point(0)[0])] if route is not None else [])):
-            for factor in (0.95, 0.78, 0.62, 0.48, 0.36, 0.25):
-                geo_h = max_geo_h * factor
-                if geo_h < 0.03:
-                    break
-                scaled = QTransform.fromScale(geo_h / FIXED_CANONICAL_PX, geo_h / FIXED_CANONICAL_PX).map(rot_word)
-                b = scaled.boundingRect()
-                mx, my = b.width() * 0.08, b.height() * 0.08
-                footprint = box(pt.x + b.left() + mx, pt.y - b.bottom() + my,
-                                pt.x + b.right() - mx, pt.y - b.top() - my)
-                if check_geom.covers(footprint):
-                    return FixedGeoLabel(shape.country_id, scaled, QPointF(pt.x, -pt.y), geo_h, 'axis')
-
-        # 3. 保底兜底：紧凑单/双行水平居中锚定在最大内切圆中心，确保小国或异形国不丢国名
-        compact_path = self.text_path(name, canonical, compact=len(name) > 4)
-        cb = compact_path.boundingRect()
-        left, bottom, right, top = component.bounds
-        fit_w = max(0.05, (right - left) * 0.72)
-        fit_h = max(0.04, (top - bottom) * 0.55)
-        w_ratio = max(1e-3, cb.width() / FIXED_CANONICAL_PX)
-        h_ratio = max(1e-3, cb.height() / FIXED_CANONICAL_PX)
-        geo_h = max(0.04, min(max_geo_h * 0.75, fit_w / w_ratio, fit_h / h_ratio))
-        scaled = QTransform.fromScale(geo_h / FIXED_CANONICAL_PX, geo_h / FIXED_CANONICAL_PX).map(compact_path)
-        return FixedGeoLabel(shape.country_id, scaled, QPointF(anchor_pt.x, -anchor_pt.y), geo_h, 'compact')
+    def label_band(self):
+        if self.view.display_mode=='faction' and self.label_policy.mode!='hidden':
+            return 'fixed'
+        return self.label_policy.visible_band()
 
     def fixed_labels(self):
         """获取当前所有国家的地理固定国名（增量缓存，平移/缩放时零重算）。"""
@@ -935,6 +814,8 @@ class PoliticalOverlay:
         for cid in set(self.fixed_geo_cache) - set(self.engine.countries):
             self.fixed_geo_cache.pop(cid, None)
         results = []
+        faction = self.view.display_mode == 'faction'
+        banners = tuple(self.blocs.banners(self)) if faction else ()
         for cid, shape in sorted(self.engine.countries.items()):
             country = self.project.countries.get(cid)
             if country is None or not country.name:
@@ -947,7 +828,12 @@ class PoliticalOverlay:
                 self.fixed_computations += 1
             else:
                 label = cached[2]
+            if faction:
+                label = FixedGeoLabel(cid,label.path,label.anchor,label.geo_height,
+                                      'member' if country.faction_id else 'neutral',
+                                      self.blocs.member_fade(country.faction_id))
             results.append(label)
+        results.extend(banners)
         return tuple(results)
 
     def _hide_all_labels(self):
@@ -963,7 +849,7 @@ class PoliticalOverlay:
         transform=self.view.viewportTransform()
         self.label_policy.update(hypot(transform.m11(),transform.m12()))
         return bool(layer and layer.ready and layer.visible and self.project is not None
-                    and self.label_policy.visible_band() is not None)
+                    and self.label_band() is not None)
 
     def set_label_mode(self,mode):
         self.label_policy.set_mode(mode)
@@ -975,7 +861,7 @@ class PoliticalOverlay:
 
     def update_labels(self, *, defer=False):
         if getattr(self.view, '_wheel_updating', False): return
-        if self.label_policy.mode == 'fixed':
+        if self.label_band() == 'fixed':
             # HOI4 固定国名完全绑定在地理坐标，平移/缩放不触发任何重排或定时刷新。
             if not self.labels_visible():
                 self.label_timer.stop()
@@ -1007,10 +893,13 @@ class PoliticalOverlay:
             self._label_signature = None
             self._hide_all_labels()
             return
-        band=self.label_policy.visible_band()
+        band=self.label_band()
         if band == 'fixed':
             # 签名仅依赖国家集合、名称与版图，彻底与相机位置/缩放/视口大小解耦。
-            signature = ('fixed',
+            is_bloc = self.view.display_mode=='faction'
+            signature = ('fixed',is_bloc,
+                         tuple((k,f.name) for k,f in self.project.factions.items()) if is_bloc else (),
+                         tuple((k,c.faction_id) for k,c in self.project.countries.items()) if is_bloc else (),
                          tuple((cid, id(shape), self.project.countries[cid].name)
                                for cid, shape in sorted(self.engine.countries.items())
                                if cid in self.project.countries),
@@ -1030,14 +919,16 @@ class PoliticalOverlay:
                     self.view.scene().addItem(item)
                     self._passive(item, 40)
                     self.fixed_label_items[label.country_id] = item
-                else:
+                elif (getattr(item,'source_path',None) is not label.path
+                      or item.layout_kind != label.layout_kind):
                     item.update_label(label)
+                item.source_path = label.path
+                item.fade_at = label.fade_at
                 item.setData(0, label.country_id)
                 item.setData(2, label.geo_height)
                 item.setVisible(True)
-            for cid, item in self.fixed_label_items.items():
-                if cid not in active_ids and item.isVisible():
-                    item.setVisible(False)
+            for cid in self.fixed_label_items.keys()-active_ids:
+                self.view.scene().removeItem(self.fixed_label_items.pop(cid))
             tile_engine=getattr(self.view,'tile_engine',None)
             if tile_engine is not None and tile_engine.active():
                 self.view.viewport().update()

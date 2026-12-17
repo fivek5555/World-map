@@ -22,6 +22,8 @@ data/**/*.gpkg
 # Private workspaces and local save backups (never include in a source archive)
 /cundang/
 /1949修订版.json
+/1949无敌修订版.json
 /worldforge-workspaces.json
 /*.worldforge.json
+/worldforge-map.png
 *.bak

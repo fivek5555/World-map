@@ -173,6 +173,8 @@ class MapView(QGraphicsView):
         other_ids = {fid for key, value in self.layers.items() if key != layer_id for fid in value.features}
         if any(f.feature_id in other_ids for f in features):
             raise ValueError("Feature IDs must be unique across layers")
+        if layer_id == 'ADM1' and hasattr(style,'faction_mode'):
+            style.faction_mode = self.display_mode == 'faction'
         previous=self.layers.get(layer_id)
         if layer_id=='ADM1' and previous and previous.ready and not incremental:
             updated={f.feature_id:f for f in features}
@@ -250,11 +252,11 @@ class MapView(QGraphicsView):
     def _add_feature(self, layer_id: str, layer: MapLayer, feature: MapFeature):
         pen = QPen(QColor("#76504a42"), 0.55 if layer_id == "ADM1" else 0.7)
         pen.setCosmetic(True)
-        if self.display_mode == "political":
+        if self.display_mode in {"political","faction"}:
             pen = QPen(Qt.PenStyle.NoPen)
         items = []
         for polygon in feature.polygons:
-            color = "#a8a092" if self.display_mode == "political" and layer_id == "ADM0" else layer.style.fill_color(feature)
+            color = "#a8a092" if self.display_mode in {"political","faction"} and layer_id == "ADM0" else layer.style.fill_color(feature)
             item = FeatureItem(polygon_path(polygon), self, feature.feature_id)
             item.setPen(pen)
             item.setBrush(QColor(color))
@@ -360,7 +362,7 @@ class MapView(QGraphicsView):
             color = "#e6bc68" if selected else layer.style.fill_color(layer.features[fid])
             pen = QPen(QColor("#e6bc68" if selected else "#76504a42"), 1.5 if selected else 0.55)
             pen.setCosmetic(True)
-            if not selected and self.display_mode == "political":
+            if not selected and self.display_mode in {"political","faction"}:
                 pen = QPen(Qt.PenStyle.NoPen)
             for item in layer.items[fid]:
                 item.setBrush(QColor(color))
@@ -469,6 +471,8 @@ class MapView(QGraphicsView):
     def refresh_layer_style(self, layer_id: str, style: FeatureStyle):
         """Future territory coloring can supply a style without changing geometry."""
         layer = self.layers[layer_id]
+        if layer_id == 'ADM1' and hasattr(style,'faction_mode'):
+            style.faction_mode = self.display_mode == 'faction'
         layer.style = style
         for fid, items in layer.items.items():
             if fid not in self.selected_ids:
@@ -505,6 +509,8 @@ class MapView(QGraphicsView):
             self.tile_engine.clear()
             # Two saves can share the same base but have different ownership.
             self.lod.aggregation.clear()
+            from .faction_map import FactionGeometry
+            self.political.blocs = FactionGeometry()
             self.political._label_signature = None
             self.political.label_timer.stop()
         if hasattr(self, 'pan_cache'):
@@ -544,38 +550,42 @@ class MapView(QGraphicsView):
             try:
                 self.political.sync()
             except PoliticalGeometryError as exc:
-                self.display_mode = "administrative"
                 self.set_display_mode("administrative")
                 self.display_error.emit(str(exc))
 
     def political_appearance(self):
         """Display preference only; never changes the active editing unit/tool."""
-        return self.display_mode == "political" or (self.display_mode == "automatic"
+        return self.display_mode in {"political","faction"} or (self.display_mode == "automatic"
                 and self.lod.active() and self.lod.level == 0)
 
     def set_display_mode(self, mode):
-        if mode not in {"automatic", "administrative", "political"}:
+        if mode not in {"automatic", "administrative", "political", "faction"}:
             raise ValueError("Unknown map display mode")
         # A display change commits an in-flight gesture instead of losing it.
         self.finish_stroke()
         if hasattr(self, 'pan_cache'):
             self.pan_cache.end_zoom(update=False)
             self.pan_cache.end_overlay(update=False)
+        changed_palette = (mode=='faction') != (self.display_mode=='faction')
         self.display_mode = mode
         for layer_id, layer in self.layers.items():
+            if layer_id=='ADM1' and hasattr(layer.style,'faction_mode'):
+                layer.style.faction_mode = mode=='faction'
             for fid, items in layer.items.items():
                 selected = layer_id == "ADM1" and fid in self.selected_ids
                 pen = QPen(QColor("#e6bc68" if selected else "#76504a42"),
                            1.5 if selected else (0.55 if layer_id == "ADM1" else 0.7))
                 pen.setCosmetic(True)
-                if mode == "political" and not selected:
+                if mode in {"political","faction"} and not selected:
                     pen = QPen(Qt.PenStyle.NoPen)
                 for item in items:
                     item.setPen(pen)
+                    if changed_palette and layer_id=='ADM1' and not selected:
+                        item.setBrush(QColor(layer.style.fill_color(layer.features[fid])))
                     if layer_id == "ADM0":
-                        item.setBrush(QColor("#a8a092" if mode == "political" else layer.style.fill_color(layer.features[fid])))
+                        item.setBrush(QColor("#a8a092" if mode in {"political","faction"} else layer.style.fill_color(layer.features[fid])))
         if hasattr(self, 'tile_engine'):
-            self.tile_engine.invalidate_all()
+            self.tile_engine.invalidate_all(keep_fallback=not changed_palette)
         self.lod._opacity_key = None
         self.lod._visibility_signature = None
         self.sync_politics()

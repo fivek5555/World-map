@@ -26,7 +26,7 @@ def editable_copy(project,features):
     regions={r.region_id:replace(r,dataset_id=key,member_feature_ids=tuple(mapping[fid] for fid in r.member_feature_ids if fid in mapping))
              for r in project.regions.values() if set(r.member_feature_ids)&mapping.keys()}
     result=Project(ref,countries=dict(project.countries),ownership={mapping[fid]:owner for fid,owner in project.ownership.items() if fid in mapping},
-        current_country_id=project.current_country_id,geography_metadata=meta,regions=regions,custom_features=copied)
+        current_country_id=project.current_country_id,geography_metadata=meta,regions=regions,custom_features=copied,factions=dict(project.factions))
     validate_custom_features(copied,ref)
     return result
 
