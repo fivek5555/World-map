@@ -7,7 +7,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import QGraphicsItem
 
-from .tile_engine import TILE_SIZE, fitted_zoom, tile_degrees, tile_grid_size, tile_scene_rect
+from .tile_engine import MAX_ZOOM_LEVEL, TILE_SIZE, fitted_zoom, tile_degrees, tile_grid_size, tile_scene_rect
 
 BLEED = 2
 SIDE = TILE_SIZE + 2 * BLEED
@@ -21,10 +21,10 @@ class SceneTiles(QGraphicsItem):
         self.tiles = tiles
         self.setData(1, 'STATIC_GEOGRAPHY')
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-        self.setZValue(11.5)
+        self.setZValue(tiles.scene_z)
 
     def boundingRect(self):
-        return QRectF(-180, -90, 360, 180)
+        return self.tiles.extent or QRectF(-180, -90, 360, 180)
 
     def paint(self, painter, option, widget=None):
         view = self.tiles.view
@@ -45,6 +45,12 @@ class StaticTiles:
     All QPixmap work runs in short GUI-thread timer slices. Requests represent
     one current viewport, never an accumulating backlog of old camera states.
     """
+    cache_only_during_motion = False
+    scene_z = 11.5
+    extent = None
+    max_zoom = MAX_ZOOM_LEVEL
+    opacity = 1.
+
     def __init__(self, view, source):
         self.view = view
         self.source = source
@@ -70,8 +76,9 @@ class StaticTiles:
         self.cache.clear()
         self.bytes_used = 0
 
-    def trim(self):
-        while self.cache and (self.bytes_used > self.budget or len(self.cache) > 384):
+    def trim(self, limit=None):
+        limit = self.budget if limit is None else max(0, min(limit, self.budget))
+        while self.cache and (self.bytes_used > limit or len(self.cache) > 384):
             _, pm = self.cache.popitem(last=False)
             if pm is not None:
                 self.bytes_used -= TILE_BYTES
@@ -91,11 +98,19 @@ class StaticTiles:
                                        style, level)
         finally:
             painter.end()
+        self._store(key, pm if painted else None)
+
+    def _store(self, key, pm):
+        self._store_batch(((key, pm),))
+
+    def _store_batch(self, entries):
         # A cached empty tile is a hit too, e.g. on the open ocean.
-        self.cache[key] = pm if painted else None
-        if painted:
-            self.bytes_used += TILE_BYTES
-        self.trim()
+        for key, pm in entries:
+            if key not in self.cache:
+                self.cache[key] = pm
+                if pm is not None:
+                    self.bytes_used += TILE_BYTES
+        # The engine trims each static layer and the combined LRU in one pass.
         self.view.tile_engine.trim()
 
     def _pump(self):
@@ -129,13 +144,23 @@ class StaticTiles:
         if not style or self.budget < TILE_BYTES:
             return
         level = self.source.level(visible.width())
+        if self.extent is not None:
+            visible = visible.intersected(self.extent)
+            if visible.isEmpty():
+                self.cancel()
+                return
         scale = abs(self.view.viewportTransform().m11()) * self.view.viewport().devicePixelRatioF()
         # Keep a whole viewport resident. Density never changes feature rank.
-        z = fitted_zoom(scale,visible.width(),visible.height(),self.budget,TILE_BYTES)
+        z = min(self.max_zoom, fitted_zoom(scale,visible.width(),visible.height(),
+                                           self.budget,TILE_BYTES))
         xs, ys = grid(visible,z)
+        cache_only = self.cache_only_during_motion and self.view._render_interacting
         missing = []
         painter.save()
         try:
+            if self.extent is not None:
+                painter.setClipRect(self.extent, Qt.ClipOperation.IntersectClip)
+            painter.setOpacity(painter.opacity()*self.opacity)
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
             for x in xs:
@@ -143,12 +168,14 @@ class StaticTiles:
                     key = style,level,z,x,y
                     target = tile_scene_rect(z,x,y)
                     if key not in self.cache:
-                        missing.append(key)
+                        if not cache_only:
+                            missing.append(key)
                         key = self._parent(style,level,z,x,y)
                         if key is None:
                             continue
                     pm = self.cache[key]
-                    self.cache.move_to_end(key)
+                    if not cache_only:
+                        self.cache.move_to_end(key)
                     if pm is not None:
                         shift = z-key[2]
                         side = TILE_SIZE / (1 << shift)
@@ -157,9 +184,14 @@ class StaticTiles:
                         painter.drawPixmap(target,pm,src)
         finally:
             painter.restore()
+        if cache_only:
+            return
         center = visible.center()
         missing.sort(key=lambda k:(tile_scene_rect(*k[-3:]).center()-center).manhattanLength(),
                      reverse=True)
+        self._schedule(missing, z, xs, ys)
+
+    def _schedule(self, missing, z, xs, ys):
         self.pending = missing
         if missing and not self.timer.isActive():
             self.timer.start(1)

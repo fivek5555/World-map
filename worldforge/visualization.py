@@ -21,7 +21,7 @@ class ExportDialog(QDialog):
         self.width.setSuffix(' px')
         layout.addRow('导出范围',self.scope)
         layout.addRow('图片宽度',self.width)
-        note=QLabel('高度按地图比例计算。\n不包含工具栏、侧栏、状态栏和选中高亮。\n阵营地图按当前显示设置导出阵营色、边界和名称。\n河流与湖泊按导出范围和图层开关显示。\n城市仅导出可见层级的首都和重要城市，遵循图层开关。')
+        note=QLabel('高度按地图比例计算。\n不包含工具栏、侧栏、状态栏和选中高亮。\n阵营地图按当前显示设置导出阵营色、边界和名称。\n全球地形阴影沿用当前开关与强度。\n河流与湖泊按导出范围和图层开关显示。\n城市仅导出可见层级的首都和重要城市，遵循图层开关。')
         note.setWordWrap(True)
         layout.addRow(note)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)

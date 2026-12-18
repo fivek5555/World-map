@@ -62,3 +62,21 @@ Made with Natural Earth. 使用 [Natural Earth 公共领域数据](https://www.n
 - 原始河流与中心线共 1,455 条记录。湖泊数据共 1,355 条记录，含湖泊、碱性湖和水库。使用全球主数据集，未混入其他年份、历史湖泊或区域补充数据。
 - 陆地数据只参与离线海岸裁剪和里海提取。里海取自欧亚大陆多边形的真实内环，扣除其内部的 16 个陆地岛屿。湖面保留多面与内环，两个无效湖泊要素在派生索引中修复。保留 WGS84 经纬度，转为场景坐标时对纬度取负。
 - `scripts/download_data.py` 校验原始字节，`worldforge/hydro_data.py` 构建只读查询所用的派生索引，原数据与项目地块保持独立。[操作与缓存说明](../docs/HYDROGRAPHY_v0.13.0.md)列出视野分级和已知限制。
+
+## v0.13.2 全球地形阴影
+
+2026-12-18 归档。v0.13.1 与 v0.13.2 共用以下源文件。发布标签保留下载脚本、校验值和处理代码。原始影像及派生缓存仅在本地保存。
+
+- 数据为 [Natural Earth 1:10m Shaded Relief Basic](https://www.naturalearthdata.com/downloads/10m-raster-data/10m-shaded-relief/) 中等分辨率灰度晕渲影像。2026-12-18 取得 [SR_LR.zip](https://naturalearth.s3.amazonaws.com/10m_raster/SR_LR.zip)。Made with Natural Earth. 按[官方许可](https://www.naturalearthdata.com/about/terms-of-use/)使用公共领域数据，主要作者为 Tom Patterson 和 Nathaniel Vaughn Kelso。
+- 官网中等尺寸下载项标为 3.2.0，实际包内 `SR_LR.VERSION.txt` 写明 2.0.0。两处版本信息不同，下载脚本以实际 ZIP 的 SHA-256 锁定数据。若上游换包，须重新核对内容、配准和校验值。
+- `SR_LR.prj` 标识 WGS84。GeoTIFF 给出 EPSG:4326、PixelIsArea 和西北角外边界 (−180°, 90°)。`SR_LR.tfw` 中左上像元中心为 (−179.98888888888889°, 89.98888888888889°)，像元宽度和高度分别为 1/45° 和 −1/45°。原图 16,200 × 8,100，8 位单通道。
+- v0.13.2 沿用[欧洲原型](../docs/TERRAIN_v0.13.1.md)的影像与配准，按纬度分 16 带读取全球像元。每块预留 32 个源像素用于滤波，东西两端循环取样，南北两端不循环。采用上节 1:10m 陆地、湖泊及水库面生成遮罩。保留 Plate Carrée，经度为 X，纬度取负为 Y。原图表达光照明暗，不能用于高程测量。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `SR_LR.zip`（25,179,752 字节） | `e3aa47b13aff26e1b4b3792a94100d8667d3147046aeac7840be00a15f839d18` |
+| `SR_LR.tif` | `a1eff0fafa6703413fc7d0d4eeb7ee32131c57b63ead5314d7a9f97bfce54711` |
+| `SR_LR.tfw` | `8831aca96d1841e26aac6b198a975d50c5bc3989d09a462b3d361fd0bbc28643` |
+| `SR_LR.prj` | `3259f0e55290a82b1350646f604e8a7ee1e2136c0320a40fad838ab40819fff8` |
+
+原始包保存在 `data/terrain/`，派生瓦片在 `work/cache/`。两者均排除在 Git 之外。关闭程序后运行 `.\.venv\Scripts\python.exe scripts\download_data.py --terrain` 可重新准备，详见[全球地形阴影指南](../docs/TERRAIN_v0.13.2.md)。

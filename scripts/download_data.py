@@ -1,4 +1,5 @@
-"""Fetch fixed, hash-verified Natural Earth administrative, city and hydrographic layers."""
+"""Prepare the map data, optionally including global precomputed relief."""
+import argparse
 import hashlib
 import sys
 from pathlib import Path
@@ -17,7 +18,34 @@ DATASETS = {
 }
 
 
+def prepare_relief():
+    from worldforge.terrain_data import ARCHIVE, SHA256, URL, prepare_terrain
+    ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
+    if not ARCHIVE.exists():
+        from tempfile import NamedTemporaryFile
+        temp = None
+        try:
+            with NamedTemporaryFile(dir=ARCHIVE.parent, suffix='.download', delete=False) as out:
+                temp = Path(out.name)
+                digest = hashlib.sha256()
+                with urlopen(URL, timeout=150) as response:
+                    while chunk := response.read(1024 * 1024):
+                        out.write(chunk)
+                        digest.update(chunk)
+            if digest.hexdigest() != SHA256:
+                raise SystemExit("SR_LR.zip SHA256 mismatch. Existing data unchanged.")
+            temp.rename(ARCHIVE)
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+    prepare_terrain()
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--terrain', action='store_true',
+                        help='Also fetch SR_LR and prepare the global terrain pyramid.')
+    args = parser.parse_args()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     for filename, expected in DATASETS.items():
         target = DATA_DIR / filename
@@ -39,6 +67,8 @@ def main():
     prepare_places()
     print("Built verified city catalogue")
     prepare_hydrography()
+    if args.terrain:
+        prepare_relief()
 
 
 if __name__ == "__main__":

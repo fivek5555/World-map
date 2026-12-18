@@ -105,6 +105,7 @@ def render_map(view,source,width=2400):
                 if not source.intersects(path.boundingRect()): continue
                 painter.setBrush(QColor(overlay.project.map_color(cid,view.display_mode=='faction')))
                 painter.drawPath(path)
+        view.terrain.export(painter, source, width)
         view.hydro.export(painter, source, width)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         for pen,path in outlines:

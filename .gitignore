@@ -11,6 +11,7 @@ imports/
 .env.*
 
 # Large geographical datasets
+/data/terrain/
 data/**/*.geojson
 data/**/*.shp
 data/**/*.shx
@@ -23,6 +24,7 @@ data/**/*.gpkg
 /cundang/
 /1949修订版.json
 /1949无敌修订版.json
+/1949无敌修订版*.json
 /worldforge-workspaces.json
 /*.worldforge.json
 /worldforge-map.png

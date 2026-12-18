@@ -211,12 +211,23 @@ class MapTileEngine:
     @property
     def total_bytes(self):
         hydro = getattr(self.view, 'hydro', None)
-        return self.bytes_used + (hydro.tiles.bytes_used if hydro else 0)
+        terrain = getattr(self.view, 'terrain', None)
+        return (self.bytes_used + (hydro.tiles.bytes_used if hydro else 0)
+                + (terrain.tiles.bytes_used if terrain else 0))
 
     def trim(self):
         hydro = getattr(self.view, 'hydro', None)
         if hydro:
             hydro.tiles.trim()
+        terrain = getattr(self.view, 'terrain', None)
+        if terrain:
+            # Only evict as much off-screen relief as necessary. Dropping
+            # all relief while hidden would stall a quick return.
+            over = self.total_bytes - self.max_bytes
+            if terrain.tiles.bytes_used and over > 0 and not terrain.intersects_view():
+                terrain.tiles.trim(terrain.tiles.bytes_used - over)
+            else:
+                terrain.tiles.trim()
         while self.total_bytes > self.max_bytes and self.cache:
             evicted_key, evicted_pm = self.cache.popitem(last=False)
             self.bytes_used -= political_bytes(evicted_pm)
@@ -455,6 +466,8 @@ class MapTileEngine:
         viewport = self.view.viewport()
         scale = max(1e-9, abs(self.view.viewportTransform().m11()))
         budget = self.max_bytes - self.view.hydro.tiles.budget
+        if self.view.terrain.intersects_view():
+            budget -= self.view.terrain.tiles.budget
         return fitted_zoom(scale * viewport.devicePixelRatioF(), viewport.width()/scale,
                            viewport.height()/scale, budget, 2*TILE_SIZE**2*4)
 
@@ -698,6 +711,8 @@ class MapTileEngine:
                 missing_for_later.append(key)
 
             # Hydrography can change without invalidating either political pass.
+            if view.terrain.active:
+                view.terrain.tiles.paint(painter, visible_scene)
             view.hydro.tiles.paint(painter, visible_scene)
             for dest, lines, part in outlines:
                 painter.drawPixmap(dest, lines, part)
