@@ -5,6 +5,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDock
     QGridLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMessageBox,
     QPushButton, QVBoxLayout, QWidget)
 
+from .emblem_ui import ICON_SIZE, edit_emblem
+
 ROLE = Qt.ItemDataRole.UserRole
 
 
@@ -30,10 +32,16 @@ class FactionDock(QDockWidget):
             button.clicked.connect(lambda checked=False, op=operation:self.run(op))
             self.controls.append(button)
             grid.addWidget(button,i//2,i%2)
+        badge = QPushButton('编辑阵营徽章…')
+        badge.clicked.connect(lambda: edit_emblem(self.host,self.current(),True))
+        self.controls.append(badge)
+        grid.addWidget(badge,2,0,1,2)
+        self.groups.setIconSize(ICON_SIZE)
         self.stats = QLabel()
         self.stats.setWordWrap(True)
         layout.addWidget(self.stats)
         self.members = QListWidget()
+        self.members.setIconSize(ICON_SIZE)
         self.members.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.members.setToolTip('Ctrl 或 Shift 多选成员国，双击设为当前编辑国家')
         self.members.itemDoubleClicked.connect(self.activate)
@@ -82,7 +90,7 @@ class FactionDock(QDockWidget):
         self.groups.clear()
         row = 0
         for i,f in enumerate(p.factions.values()):
-            item = QListWidgetItem(self.host.country_panel._swatch_icon(f.color), f.name)
+            item = QListWidgetItem(self.host.country_panel._swatch_icon(f.color,f.emblem), f.name)
             item.setData(ROLE, f.faction_id)
             item.setToolTip(f'{f.name} · {f.color}')
             self.groups.addItem(item)
@@ -101,7 +109,7 @@ class FactionDock(QDockWidget):
         self.candidates.clear()
         for c in p.countries.values():
             if fid and c.faction_id == fid:
-                item = QListWidgetItem(self.host.country_panel._swatch_icon(c.color),
+                item = QListWidgetItem(self.host.country_panel._swatch_icon(c.color,c.emblem),
                                        f'{c.name} · {counts[c.country_id]} 块')
                 item.setData(ROLE,c.country_id)
                 self.members.addItem(item)

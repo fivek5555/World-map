@@ -1,8 +1,8 @@
 """Country management and explicit browse/brush/select/eraser tools."""
 from PySide6.QtCore import Qt, Signal, QSize
 from PySide6.QtWidgets import QLineEdit
-from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QComboBox,QDockWidget,QGridLayout,QLabel,QListWidget,
+from .emblem_ui import ICON_SIZE, edit_emblem, symbol_icon
+from PySide6.QtWidgets import (QComboBox,QDockWidget,QHBoxLayout,QGridLayout,QLabel,QListWidget,
                               QListWidgetItem,QPushButton,QVBoxLayout,QWidget)
 
 
@@ -33,7 +33,12 @@ class CountryPanel(QDockWidget):
         self.search.setPlaceholderText("搜索国家…")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self.filter_list)
-        layout.addWidget(self.search)
+        find = QHBoxLayout()
+        find.addWidget(self.search,1)
+        self.flag_button=QPushButton('编辑国旗…')
+        self.flag_button.clicked.connect(lambda: edit_emblem(parent,parent.editor.project.current_country_id))
+        find.addWidget(self.flag_button)
+        layout.addLayout(find)
         self.tool_status=QLabel("已选 0 个行政区")
         self.tool_status.setWordWrap(True)
         layout.addWidget(self.tool_status)
@@ -47,7 +52,7 @@ class CountryPanel(QDockWidget):
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
         self.countries=QListWidget()
-        self.countries.setIconSize(QSize(20,20))
+        self.countries.setIconSize(ICON_SIZE)
         layout.insertWidget(1,self.countries,1)
         row=QGridLayout()
         self.create_button=QPushButton("创建国家")
@@ -74,7 +79,7 @@ class CountryPanel(QDockWidget):
         self.clear_button.clicked.connect(self.clear_requested)
         self.countries.currentItemChanged.connect(self._current_changed)
         self._list_snapshot = None
-        self._swatch_cache = {}
+
 
     def filter_list(self):
         query=self.search.text().strip().casefold()
@@ -90,28 +95,22 @@ class CountryPanel(QDockWidget):
         self.assign_button.setEnabled(ready and has_country and selected_count>0)
         self.clear_button.setEnabled(ready and selected_count>0)
 
-    def _swatch_icon(self, color):
-        icon = self._swatch_cache.get(color)
-        if icon is None:
-            swatch = QPixmap(20, 20)
-            swatch.fill(QColor(color))
-            icon = QIcon(swatch)
-            self._swatch_cache[color] = icon
-        return icon
+    def _swatch_icon(self, color, art=None):
+        return symbol_icon(color, art, self.devicePixelRatioF())
 
     def refresh(self,editor,ready,selected_count=0):
         project=editor.project
         counts=project.counts()
-        snapshot=tuple((c.country_id, c.name, c.color, counts[c.country_id]) for c in project.countries.values())
+        snapshot=tuple((c.country_id, c.name, c.color, c.emblem, counts[c.country_id]) for c in project.countries.values())
         if snapshot != self._list_snapshot:
             self._list_snapshot = snapshot
             self.countries.blockSignals(True)
             self.countries.clear()
-            for country_id, name, color, count in snapshot:
+            for country_id, name, color, art, count in snapshot:
                 item=QListWidgetItem(f"{name}  ·  {count} 区")
                 item.setData(Qt.ItemDataRole.UserRole,country_id)
                 item.setToolTip(f"{name}\n{color}\n{country_id}")
-                item.setIcon(self._swatch_icon(color))
+                item.setIcon(self._swatch_icon(color, art))
                 self.countries.addItem(item)
                 if country_id == project.current_country_id:
                     self.countries.setCurrentItem(item)
@@ -135,7 +134,7 @@ class CountryPanel(QDockWidget):
         self.summary.setText(f"{len(project.countries)} 个国家 · {len(project.ownership)} 个已归属地块")
         idle=ready and not editor.stroke_active
         self.create_button.setEnabled(idle)
-        for button in (self.rename_button,self.color_button,self.delete_button):
+        for button in (self.rename_button,self.color_button,self.delete_button,self.flag_button):
             button.setEnabled(idle and current is not None)
         self.mode.setEnabled(idle)
         self.countries.setEnabled(idle)

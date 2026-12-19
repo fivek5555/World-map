@@ -74,7 +74,9 @@ class MapView(QGraphicsView):
         self.setMouseTracking(True)
         self.scene().setItemIndexMethod(QGraphicsScene.ItemIndexMethod.BspTreeIndex)
         self.setSceneRect(WORLD_RECT.adjusted(-12, -8, 12, 8))
-        self.setBackgroundBrush(QColor("#4a627a"))
+        from .themes import CLASSIC
+        self.theme = CLASSIC
+        self.setBackgroundBrush(QColor(self.theme.sea))
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
@@ -124,6 +126,14 @@ class MapView(QGraphicsView):
         self._render_timer.setInterval(120)
         self._render_timer.timeout.connect(self._end_render_interaction)
         self.set_features(features, style or BaseStyle())
+
+    def feature_fill(self, style, feature):
+        if isinstance(style, BaseStyle):
+            return self.theme.land
+        editor = getattr(style, 'editor', None)
+        if editor is not None and feature.feature_id not in editor.project.ownership:
+            return self.theme.land
+        return style.fill_color(feature)
 
     def edit_members(self, feature_id):
         project = self.political.project
@@ -260,13 +270,13 @@ class MapView(QGraphicsView):
             batch()
 
     def _add_feature(self, layer_id: str, layer: MapLayer, feature: MapFeature):
-        pen = QPen(QColor("#76504a42"), 0.55 if layer_id == "ADM1" else 0.7)
+        pen = QPen(QColor(self.theme.fine), 0.55 if layer_id == "ADM1" else 0.7)
         pen.setCosmetic(True)
         if self.display_mode in {"political","faction"}:
             pen = QPen(Qt.PenStyle.NoPen)
         items = []
         for polygon in feature.polygons:
-            color = "#a8a092" if self.display_mode in {"political","faction"} and layer_id == "ADM0" else layer.style.fill_color(feature)
+            color = self.theme.land if self.display_mode in {"political","faction"} and layer_id == "ADM0" else self.feature_fill(layer.style,feature)
             item = FeatureItem(polygon_path(polygon), self, feature.feature_id)
             item.setPen(pen)
             item.setBrush(QColor(color))
@@ -369,8 +379,8 @@ class MapView(QGraphicsView):
                 continue
             selected = fid in ids
             in_preview = fid in self._stroke_preview_ids
-            color = "#e6bc68" if selected else layer.style.fill_color(layer.features[fid])
-            pen = QPen(QColor("#e6bc68" if selected else "#76504a42"), 1.5 if selected else 0.55)
+            color = "#e6bc68" if selected else self.feature_fill(layer.style,layer.features[fid])
+            pen = QPen(QColor("#e6bc68" if selected else self.theme.fine), 1.5 if selected else 0.55)
             pen.setCosmetic(True)
             if not selected and self.display_mode in {"political","faction"}:
                 pen = QPen(Qt.PenStyle.NoPen)
@@ -422,7 +432,7 @@ class MapView(QGraphicsView):
         if hasattr(self, 'tile_engine') and self.tile_engine.active():
             for fid in feature_ids:
                 if fid in layer.items and fid not in self.selected_ids:
-                    color = QColor(layer.style.fill_color(layer.features[fid]))
+                    color = QColor(self.feature_fill(layer.style,layer.features[fid]))
                     for item in layer.items[fid]:
                         item.setBrush(color)
             self._update_overlay_items(layer, feature_ids)
@@ -435,7 +445,7 @@ class MapView(QGraphicsView):
                 continue
             selected = fid in self.selected_ids
             if not selected:
-                color = QColor(layer.style.fill_color(layer.features[fid]))
+                color = QColor(self.feature_fill(layer.style,layer.features[fid]))
                 for item in items:
                     item.setBrush(color)
                     if lod_below_fine:
@@ -487,7 +497,7 @@ class MapView(QGraphicsView):
         for fid, items in layer.items.items():
             if fid not in self.selected_ids:
                 for item in items:
-                    item.setBrush(QColor(style.fill_color(layer.features[fid])))
+                    item.setBrush(QColor(self.feature_fill(style,layer.features[fid])))
         if hasattr(self, 'tile_engine'):
             self.tile_engine.invalidate_all()
             if self.tile_engine.active():
@@ -505,7 +515,7 @@ class MapView(QGraphicsView):
         for fid in feature_ids:
             if fid in layer.items:
                 if fid not in self.selected_ids:
-                    color = QColor(layer.style.fill_color(layer.features[fid]))
+                    color = QColor(self.feature_fill(layer.style,layer.features[fid]))
                     for item in layer.items[fid]:
                         item.setBrush(color)
                 for item in layer.items[fid]:
@@ -587,7 +597,7 @@ class MapView(QGraphicsView):
                 layer.style.faction_mode = mode=='faction'
             for fid, items in layer.items.items():
                 selected = layer_id == "ADM1" and fid in self.selected_ids
-                pen = QPen(QColor("#e6bc68" if selected else "#76504a42"),
+                pen = QPen(QColor("#e6bc68" if selected else self.theme.fine),
                            1.5 if selected else (0.55 if layer_id == "ADM1" else 0.7))
                 pen.setCosmetic(True)
                 if mode in {"political","faction"} and not selected:
@@ -595,9 +605,9 @@ class MapView(QGraphicsView):
                 for item in items:
                     item.setPen(pen)
                     if changed_palette and layer_id=='ADM1' and not selected:
-                        item.setBrush(QColor(layer.style.fill_color(layer.features[fid])))
+                        item.setBrush(QColor(self.feature_fill(layer.style,layer.features[fid])))
                     if layer_id == "ADM0":
-                        item.setBrush(QColor("#a8a092" if mode in {"political","faction"} else layer.style.fill_color(layer.features[fid])))
+                        item.setBrush(QColor(self.theme.land if mode in {"political","faction"} else self.feature_fill(layer.style,layer.features[fid])))
         if hasattr(self, 'tile_engine'):
             self.tile_engine.invalidate_all(keep_fallback=not changed_palette)
         self.lod._opacity_key = None

@@ -48,6 +48,10 @@ def _write_map_entities(project, payload):
             del country['faction_id']
     if project.factions:
         payload['factions'] = [asdict(f) for f in project.factions.values()]
+    for table in ('countries','factions'):
+        for entry in payload.get(table, ()):
+            if entry['emblem'] is None:
+                del entry['emblem']
 
 
 def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow_cow=False):
@@ -122,25 +126,38 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow
         except ValueError as exc:
             raise ProjectError(str(exc)) from exc
     from .project import Faction
+    from .emblem import MAX_TOTAL, read_art
+    art_size = 0
+    def image(record):
+        nonlocal art_size
+        try:
+            art = read_art(record)
+            if art:
+                art_size += len(art.data)
+                if art_size > MAX_TOTAL:
+                    raise ValueError('国旗与徽章总大小超限')
+            return art
+        except ValueError as exc:
+            raise ProjectError(str(exc)) from exc
     factions = {}
     records = payload.get('factions', [])
     if not isinstance(records, list):
         raise ProjectError('阵营列表无效')
     for record in records:
-        if not isinstance(record, dict) or set(record) != {'faction_id','name','color'}:
+        if not isinstance(record, dict) or set(record)-{'emblem'} != {'faction_id','name','color'}:
             raise ProjectError('阵营记录无效')
         fid = record['faction_id']
         try:
             if not isinstance(fid, str) or str(UUID(fid)) != fid or fid in factions:
                 raise ValueError('阵营 ID 无效或重复')
-            factions[fid] = Faction(fid,valid_name(record['name'], '阵营'),valid_color(record['color']))
+            factions[fid] = Faction(fid,valid_name(record['name'], '阵营'),valid_color(record['color']),image(record))
         except ValueError as exc:
             raise ProjectError(str(exc)) from exc
     countries = {}
     if not isinstance(payload["countries"],list):
         raise ProjectError("国家列表无效")
     for item in payload["countries"]:
-        if not isinstance(item,dict) or set(item)-{"faction_id"} != {"country_id","name","color"}:
+        if not isinstance(item,dict) or set(item)-{"faction_id","emblem"} != {"country_id","name","color"}:
             raise ProjectError("国家记录无效")
         cid = item["country_id"]
         try:
@@ -154,7 +171,7 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow
         fid = item.get('faction_id')
         if fid is not None and (not isinstance(fid,str) or fid not in factions):
             raise ProjectError('国家引用了不存在的阵营')
-        countries[cid] = Country(cid,name,color,fid)
+        countries[cid] = Country(cid,name,color,fid,image(item))
     owners = payload["ownership"]
     if not isinstance(owners,dict):
         raise ProjectError("领土归属表无效")

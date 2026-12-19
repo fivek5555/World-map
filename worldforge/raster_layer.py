@@ -195,6 +195,7 @@ class RasterLayer:
         caption = QLabel(self.title + '强度', row)
         slider = QSlider(Qt.Orientation.Horizontal, row)
         slider.setAccessibleName(caption.text())
+        self.slider = slider
         slider.setRange(0, self.max_strength)
         slider.setValue(self.strength)
         slider.setMinimumWidth(116)

@@ -50,7 +50,7 @@ class ContextLayers:
 
     def set_geometry(self, key, features, style):
         project = getattr(getattr(style, 'editor', None), 'project', None)
-        colors = tuple((f.feature_id, style.fill_color(f)) for f in features)
+        colors = tuple((f.feature_id, self.view.feature_fill(style,f)) for f in features)
         owners = tuple(sorted(project.ownership.items())) if project else ()
         palette = tuple(sorted((cid,c.color) for cid,c in project.countries.items())) if project else ()
         regions = tuple(sorted((rid,tuple(r.member_feature_ids)) for rid,r in project.regions.items())) if project else ()
@@ -77,10 +77,10 @@ class ContextLayers:
                         item.setAcceptHoverEvents(False)
                         item.setData(1, 'READ_ONLY_CONTEXT')
                         item.setData(0, feature.feature_id)
-                        pen = QPen(QColor('#76504a42'), .55)
+                        pen = QPen(QColor(self.view.theme.fine), .55)
                         pen.setCosmetic(True)
                         item.setPen(pen if outline else QPen(Qt.PenStyle.NoPen))
-                        item.setBrush(Qt.BrushStyle.NoBrush if outline else QColor(style.fill_color(feature)))
+                        item.setBrush(Qt.BrushStyle.NoBrush if outline else QColor(self.view.feature_fill(style,feature)))
                         item.setZValue((-5 if outline else -14) if key == 'modern' else (18 if outline else 17))
                         self.view.scene().addItem(item)
                         items.append(item)
@@ -92,7 +92,7 @@ class ContextLayers:
             base = self.view.layers.get('ADM0')
             coast_engine = PoliticalGeometry(base.features) if key == 'modern' and base and base.features else engine
             land = union_all([coast_engine.feature_geometry(fid) for fid in coast_engine.features])
-            self._detail_item(key, 'land', geometry_path(land), fill='#a8a092')
+            self._detail_item(key, 'land', geometry_path(land), fill=self.view.theme.land)
             pen = QPen(QColor('#101b29'), .6); pen.setCosmetic(True)
             self._detail_item(key, 'coast', geometry_path(land.boundary if not land.is_empty else land), pen=pen)
         elif old[1] != colors:
@@ -110,7 +110,7 @@ class ContextLayers:
                     self.view.scene().removeItem(self.details[key].pop(name))
                 for cid, shape in engine.countries.items():
                     self._detail_item(key,'country:'+cid,geometry_path(shape.geometry), fill=project.countries[cid].color)
-                self._detail_item(key,'political',geometry_path(engine.boundary),pen=border_pen())
+                self._detail_item(key,'political',geometry_path(engine.boundary),pen=self.view.lod.border_line_pen)
         if geometry_changed or old[4] != regions:
             self.region_builds += 1
             cache = self.region_cache[key]
@@ -125,7 +125,7 @@ class ContextLayers:
                 parts.append(previous[1].boundary)
             for rid in set(cache)-{rid for rid,_ in regions}: cache.pop(rid)
             self.grouped[key] = grouped
-            pen = QPen(QColor('#625950'), .9); pen.setCosmetic(True)
+            pen = QPen(QColor(self.view.theme.region), .9); pen.setCosmetic(True)
             self._detail_item(key,'regions',geometry_path(union_all(parts)),pen=pen)
         self.signatures[key] = signature
         self._visible_signature = None

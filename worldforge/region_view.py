@@ -61,8 +61,8 @@ class RegionOverlay:
             selected = bool(members & view.selected_ids)
             owners = {project.ownership.get(fid) for fid in members}
             owner = next(iter(owners)) if len(owners) == 1 else None
-            color = project.map_color(owner,self.view.display_mode=='faction') if owner else ('#a8a092' if len(owners) == 1 else '#b9bec6')
-            pen = QPen(QColor('#e6bc68' if selected else '#76504a42'), 1.5 if selected else .7)
+            color = project.map_color(owner,self.view.display_mode=='faction') if owner else (self.view.theme.land if len(owners) == 1 else '#b9bec6')
+            pen = QPen(QColor('#e6bc68' if selected else self.view.theme.fine), 1.5 if selected else .7)
             pen.setCosmetic(True)
             item.setPen(pen)
             item.setBrush(QColor('#e6bc68' if selected else color))
@@ -81,7 +81,7 @@ class RegionOverlay:
             for fid in ids:
                 for item in layer.items.get(fid, ()):
                     selected = fid in self.view.selected_ids
-                    pen = QPen(QColor('#e6bc68' if selected else '#76504a42'), 1.5 if selected else .55)
+                    pen = QPen(QColor('#e6bc68' if selected else self.view.theme.fine), 1.5 if selected else .55)
                     pen.setCosmetic(True)
                     if self.view.display_mode == 'political' and not selected:
                         pen = QPen(Qt.PenStyle.NoPen)
@@ -95,8 +95,8 @@ class RegionOverlay:
             members = project.regions[key].member_feature_ids
             owners = {project.ownership.get(fid) for fid in members}
             owner = next(iter(owners)) if len(owners) == 1 else None
-            painter.setBrush(QColor(project.map_color(owner,self.view.display_mode=='faction') if owner else '#a8a092' if len(owners) == 1 else '#b9bec6'))
-            pen = QPen(QColor('#76504a42'), .7)
+            painter.setBrush(QColor(project.map_color(owner,self.view.display_mode=='faction') if owner else self.view.theme.land if len(owners) == 1 else '#b9bec6'))
+            pen = QPen(QColor(self.view.theme.fine), .7)
             pen.setCosmetic(True)
             painter.setPen(pen)
             painter.drawPath(item.path())

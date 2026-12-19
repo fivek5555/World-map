@@ -336,6 +336,7 @@ class BorderShade:
         layout = QHBoxLayout(row)
         layout.setContentsMargins(16, 4, 12, 6)
         slider = QSlider(Qt.Orientation.Horizontal,row)
+        self.slider = slider
         slider.setRange(0,20)
         slider.setValue(self.strength)
         slider.setPageStep(1)

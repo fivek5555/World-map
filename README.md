@@ -1,4 +1,10 @@
-# WorldForge v0.14.0 全球国界内缘阴影
+# WorldForge v0.14.1 地图主题、旗帜和作品排版
+
+基于 [v0.14.0](https://github.com/fivek5555/World-map/tree/v0.14.0)，2026-12-19 经用户验收批准正式归档。双击 `start_worldforge.cmd`，在「图层 → 地图主题」切换三种风格。国家和阵营面板可编辑国旗或徽章，图片随项目保存。进入「导出 → 地图作品排版…」设置标题、图例、比例尺、留白和署名，生成独立的作品 PNG。原有纯地图导出继续保留。
+
+[功能与兼容说明](docs/LAYOUT_v0.14.1.md) · [本地主题和样张对照](work/examples/gallery.html) · 试用存档 `work/examples/1949-atlas.worldforge.json`。示例图片、存档与运行数据仅保存在本地。
+
+## v0.14.0 全球国界内缘阴影
 
 基于 [v0.13.3](https://github.com/fivek5555/World-map/tree/v0.13.3)，2026-12-19 经用户验收批准正式归档。双击 `start_worldforge.cmd`，在「图层 → 政治边界」勾选「显示国界内缘阴影」。默认关闭，强度初值 10%，可调 0%–20%。政治地图按国家绘制，阵营地图省略同阵营内部阴影，行政区地图保持原样。世界及视口 PNG 均支持。详见[操作、对照与限制](docs/BORDERS_v0.14.0.md)。
 

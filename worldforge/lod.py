@@ -608,7 +608,7 @@ class DetailController:
                 self.coast_cache[id(base.features)] = cached
             item = self.item('coast',1)
             item.setPath(cached[1])
-            item.setBrush(QColor('#a8a092'))
+            item.setBrush(QColor(view.theme.land))
             pen = QPen(QColor('#101b29'),1.6); pen.setCosmetic(True)
             item.setPen(pen)
             # COW cuts preserve verified source coverage; ownership/Region changes

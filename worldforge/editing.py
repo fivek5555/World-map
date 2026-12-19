@@ -95,9 +95,18 @@ class EditingMixin(VisualizationMixin):
             title+=f" — {self.container_path.name}"
         if self.editor.dirty or any(ws.editor.dirty for key,ws in getattr(self,'geographies',{}).items() if key!=getattr(self,'active_geography',None)):
             title+=" *"
-        self.setWindowTitle(title + " · 全球国界阴影试用版")
+        self.setWindowTitle(title + " · 地图作品试用版")
 
     def _apply_edit(self,event):
+        if event.art_only:
+            ready = self._is_editor_ready()
+            self.country_panel.refresh(self.editor,ready,len(self.map_view.selected_ids))
+            if hasattr(self, 'faction_dock'):
+                self.faction_dock.refresh(ready)
+            self.undo_action.setEnabled(ready and self.editor.can_undo)
+            self.redo_action.setEnabled(ready and self.editor.can_redo)
+            self._refresh_title()
+            return
         if event.city_ids:
             self.map_view.city_overlay.change(event.city_ids)
         if event.cities_only:

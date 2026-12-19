@@ -360,7 +360,7 @@ class MapTileEngine:
                         continue
                     fid = item.data(0)
                     if fid != last_fid:
-                        color = layer.style.fill_color(layer.features[fid])
+                        color = view.feature_fill(layer.style,layer.features[fid])
                         painter.setBrush(QColor(color))
                         last_fid = fid
                     path = item.path()
@@ -419,7 +419,7 @@ class MapTileEngine:
             layer = view.layers.get(layer_id)
             if layer is None or not layer.visible or not layer.ready:
                 continue
-            pen = QPen(Qt.PenStyle.NoPen) if political else QPen(QColor('#76504a42'), 0.55 if layer_id == 'ADM1' else 0.7)
+            pen = QPen(Qt.PenStyle.NoPen) if political else QPen(QColor(view.theme.fine), 0.55 if layer_id == 'ADM1' else 0.7)
             pen.setCosmetic(True)
             if layer_id == 'ADM1':
                 qbox = box(query_rect.left(), query_rect.top(), query_rect.right(), query_rect.bottom())
@@ -429,7 +429,7 @@ class MapTileEngine:
                         continue
                     fid = item.data(0)
                     painter.setPen(Qt.PenStyle.NoPen)
-                    painter.setBrush(QColor(layer.style.fill_color(layer.features[fid])))
+                    painter.setBrush(QColor(view.feature_fill(layer.style,layer.features[fid])))
                     path = item.path()
                     painter.drawPath(path)
                     if not political and not (region_mode and fid in view.region_overlay.members):
@@ -438,7 +438,7 @@ class MapTileEngine:
             else:
                 painter.setPen(pen)
                 for fid, items in layer.items.items():
-                    color = '#a8a092' if political else layer.style.fill_color(layer.features[fid])
+                    color = view.theme.land if political else view.feature_fill(layer.style,layer.features[fid])
                     painter.setBrush(QColor(color))
                     for item in items:
                         if query_rect.intersects(item.boundingRect()):

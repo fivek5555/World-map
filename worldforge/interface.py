@@ -49,7 +49,7 @@ def ocean(view,dark):
     view.pan_cache.end()
     view.pan_cache.end_zoom(update=False)
     view.pan_cache.end_overlay(update=False)
-    view.setBackgroundBrush(QColor('#33485D' if dark else '#4A627A'))
+    view.setBackgroundBrush(QColor('#33485D' if dark else view.theme.sea))
     view.tile_engine.clear()
     view.viewport().update()
 
@@ -81,6 +81,7 @@ def arrange(w,advanced):
     panel.show()
     advanced.addAction(w.reference_dock.toggleViewAction())
     layers = QMenu('图层',w)
+    themes = layers.addMenu('地图主题')
     for bar in w.findChildren(QToolBar):
         bar.hide()
         if bar.windowTitle()=='Map':
@@ -106,6 +107,8 @@ def arrange(w,advanced):
     layers.addSeparator()
     night = layers.addAction('深色海面')
     night.setCheckable(True)
+    from .themes import install
+    install(w.map_view,themes,night)
     night.toggled.connect(lambda on:ocean(w.map_view,on))
     label_menu = layers.addMenu('国名显示')
     label_group = QActionGroup(label_menu)

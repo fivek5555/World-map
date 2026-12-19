@@ -58,6 +58,10 @@ class VisualizationMixin:
         self.export_action=QAction('导出地图 PNG…',self)
         self.export_action.triggered.connect(self._export_dialog)
         menu.addAction(self.export_action)
+        from .atlas_ui import open_layout
+        menu.addSeparator()
+        menu.addAction('地图作品排版…',lambda:open_layout(self))
+        menu.addAction('导出地图作品 PNG…',lambda:open_layout(self,direct=True))
 
     def _display_changed(self):
         self.map_view.set_display_mode(self.display_selector.currentData())

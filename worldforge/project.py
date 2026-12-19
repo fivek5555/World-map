@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 import re
 from uuid import uuid4
 
+from .emblem import Emblem, MAX_TOTAL, validate as validate_emblem
 from .cities import City, CityEditing
 from .regions import Region, dataset_key, validate_regions
 from .loader import ADM1_SHA256
@@ -25,6 +26,7 @@ class Faction:
     faction_id: str
     name: str
     color: str
+    emblem: Emblem | None = None
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,7 @@ class Country:
     name: str
     color: str
     faction_id: str | None = None
+    emblem: Emblem | None = None
 
 
 def valid_name(value, subject="国家"):
@@ -83,6 +86,7 @@ class Change:
     geometry_changed: bool = False
     city_ids: frozenset[str] = frozenset()
     cities_only: bool = False
+    art_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -162,6 +166,21 @@ class Editor(CityEditing):
         event = self._execute(Command("country", country_id, None, country))
         self.set_current(country_id)
         return country_id, event
+
+    def set_emblem(self, key, art, *, faction=False):
+        self._ensure_idle()
+        p = self.project
+        entity = (p.factions if faction else p.countries)[key]
+        if art is not None:
+            validate_emblem(art)
+            size = sum(len(c.emblem.data) for table in (p.countries,p.factions)
+                       for c in table.values() if c is not entity and c.emblem)
+            if size + len(art.data) > MAX_TOTAL:
+                raise ValueError('国旗与徽章编码合计不能超过 64 MiB')
+        if entity.emblem == art:
+            return Change(art_only=True)
+        return self._execute(Command('badge' if faction else 'flag', key, entity,
+                                     replace(entity, emblem=art)))
 
     def create_faction(self, name, color):
         fid = str(uuid4())
@@ -320,6 +339,10 @@ class Editor(CityEditing):
                 self.project.current_country_id = command.current_after if forward else command.current_before
             return Change(frozenset(affected), countries_changed, geometry_changed, frozenset(city_ids), cities_only)
         value = command.after if forward else command.before
+        if command.kind in ('flag', 'badge'):
+            table = self.project.factions if command.kind == 'badge' else self.project.countries
+            table[command.key] = value
+            return Change(art_only=True)
         if command.kind in ('city','capital'):
             table = self.project.cities if command.kind=='city' else self.project.capitals
             if value is None:
@@ -387,7 +410,7 @@ class Editor(CityEditing):
                 isinstance(command, Command) and command.before == command.after):
             return Change()
         event = self._apply(command, True)
-        if self.project.capitals or (event.geometry_changed and self.project.cities):
+        if not event.art_only and (self.project.capitals or (event.geometry_changed and self.project.cities)):
             steps = [command]
             affected = set(event.city_ids)
             try:

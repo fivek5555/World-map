@@ -24,7 +24,7 @@ class Hydrography:
 
     def style(self):
         if self.rivers or self.lakes:
-            return VERSION, self.rivers, self.lakes, PALETTE
+            return VERSION, self.rivers, self.lakes, self.view.theme.water
         return None
 
     def add_actions(self, menu):

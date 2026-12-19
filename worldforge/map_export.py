@@ -76,7 +76,7 @@ def render_map(view,source,width=2400):
             if lod_active and (layer_id != 'ADM1' or detail.level != 2): continue
             layer=view.layers.get(layer_id)
             if not layer or not layer.visible: continue
-            pen=QPen(Qt.PenStyle.NoPen) if political and not lod_active else QPen(QColor('#76504a42'),0.55 if layer_id=='ADM1' else 0.7)
+            pen=QPen(Qt.PenStyle.NoPen) if political and not lod_active else QPen(QColor(view.theme.fine),0.55 if layer_id=='ADM1' else 0.7)
             pen.setCosmetic(True)
             if lod_active and layer_id=='ADM1':
                 pen=detail.fine_pen
@@ -86,7 +86,7 @@ def render_map(view,source,width=2400):
             for fid,items in entries:
                 items = [item for item in items if source.intersects(item.boundingRect())]
                 if not items: continue
-                color='#a8a092' if political and layer_id=='ADM0' else layer.style.fill_color(layer.features[fid])
+                color=view.theme.land if political and layer_id=='ADM0' else view.feature_fill(layer.style,layer.features[fid])
                 grouped = view.region_mode and not lod_active and fid in view.region_overlay.members
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(color))
@@ -117,7 +117,7 @@ def render_map(view,source,width=2400):
             detail.paint(painter, above=True, source=source)
         else:
             if political and overlay.active():
-                painter.setPen(border_pen())
+                painter.setPen(view.lod.border_line_pen)
                 painter.drawPath(overlay.border_item.path())
             if view.region_mode:
                 view.region_overlay.paint(painter)
