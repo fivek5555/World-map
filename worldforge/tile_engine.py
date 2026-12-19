@@ -92,7 +92,7 @@ class MapTileEngine:
         self.min_features = MIN_FEATURES_FOR_TILING
         self.max_bytes = DEFAULT_CACHE_BYTES
         self.version = 1
-        # cache: key=(version, lod_level, display_mode, region_mode, transparent_bg, z, tx, ty) -> QPixmap
+        # cache: key=(version, lod_level, display_mode, region_mode, below_reference, z, tx, ty) -> QPixmap
         self.cache: OrderedDict[tuple, QPixmap] = OrderedDict()
         # fallback_by_coord: (z, tx, ty) -> (key, QPixmap)，用于在编辑失效/切 LOD 期间瞬时兜底防白屏
         self._coord_fallback: dict[tuple[int, int, int], tuple[tuple, QPixmap]] = {}
@@ -212,22 +212,23 @@ class MapTileEngine:
     def total_bytes(self):
         hydro = getattr(self.view, 'hydro', None)
         terrain = getattr(self.view, 'terrain', None)
+        ocean = getattr(self.view, 'ocean', None)
         return (self.bytes_used + (hydro.tiles.bytes_used if hydro else 0)
-                + (terrain.tiles.bytes_used if terrain else 0))
+                + (terrain.tiles.bytes_used if terrain else 0)
+                + (ocean.tiles.bytes_used if ocean else 0))
 
     def trim(self):
         hydro = getattr(self.view, 'hydro', None)
         if hydro:
             hydro.tiles.trim()
-        terrain = getattr(self.view, 'terrain', None)
-        if terrain:
-            # Only evict as much off-screen relief as necessary. Dropping
-            # all relief while hidden would stall a quick return.
-            over = self.total_bytes - self.max_bytes
-            if terrain.tiles.bytes_used and over > 0 and not terrain.intersects_view():
-                terrain.tiles.trim(terrain.tiles.bytes_used - over)
-            else:
-                terrain.tiles.trim()
+        for name in ('ocean', 'terrain'):
+            layer = getattr(self.view, name, None)
+            if layer and layer.tiles.cache:
+                over = self.total_bytes - self.max_bytes
+                if over > 0 and not layer.intersects_view():
+                    layer.tiles.trim(layer.tiles.bytes_used - over)
+                else:
+                    layer.tiles.trim()
         while self.total_bytes > self.max_bytes and self.cache:
             evicted_key, evicted_pm = self.cache.popitem(last=False)
             self.bytes_used -= political_bytes(evicted_pm)
@@ -239,8 +240,8 @@ class MapTileEngine:
     def _state_prefix(self) -> tuple:
         lod = self.view.lod
         lod_level = lod.level if lod.active() else -1
-        transparent_bg = self._has_visible_below_reference()
-        return (self.version, lod_level, self.view.display_mode, self.view.region_mode, transparent_bg)
+        below_reference = self._has_visible_below_reference()
+        return (self.version, lod_level, self.view.display_mode, self.view.region_mode, below_reference)
 
     def _find_fallback(self, prefix: tuple, z: int, tx: int, ty: int):
         """查找可用兜底瓦片：优先同状态父级，其次旧版本同坐标或父级，避免任何白屏。"""
@@ -268,14 +269,16 @@ class MapTileEngine:
         return None, None
 
     def _render_tile(self, key: tuple) -> QPixmap:
-        _, lod_level, display_mode, region_mode, transparent_bg, z, tx, ty = key
+        _, lod_level, display_mode, region_mode, _, z, tx, ty = key
         rect = tile_scene_rect(z, tx, ty)
         scale = TILE_SIZE / rect.width()
         margin = 3.0 / scale
         query_rect = rect.adjusted(-margin, -margin, margin, margin)
 
         pm = QPixmap(TILE_SIZE, TILE_SIZE)
-        pm.fill(Qt.GlobalColor.transparent if transparent_bg else self.view.backgroundBrush().color())
+        # Only cache land here. The viewport already supplies the sea colour.
+        # Ocean toggles and intensity then share all political fallback tiles.
+        pm.fill(Qt.GlobalColor.transparent)
         lines = QImage(TILE_SIZE, TILE_SIZE, QImage.Format.Format_ARGB32_Premultiplied)
         lines.fill(0)
         outline = QPainter(lines)
@@ -466,8 +469,9 @@ class MapTileEngine:
         viewport = self.view.viewport()
         scale = max(1e-9, abs(self.view.viewportTransform().m11()))
         budget = self.max_bytes - self.view.hydro.tiles.budget
-        if self.view.terrain.intersects_view():
-            budget -= self.view.terrain.tiles.budget
+        for layer in (self.view.terrain, self.view.ocean):
+            if layer.intersects_view():
+                budget -= layer.tiles.budget
         return fitted_zoom(scale * viewport.devicePixelRatioF(), viewport.width()/scale,
                            viewport.height()/scale, budget, 2*TILE_SIZE**2*4)
 
@@ -617,7 +621,7 @@ class MapTileEngine:
         cols, rows = tile_grid_size(z)
         deg = tile_degrees(z)
         prefix = self._state_prefix()
-        transparent_bg = prefix[4]
+        below_reference = prefix[4]
 
         visible_scene = view.mapToScene(viewport.rect()).boundingRect()
         tx0 = max(0, floor((visible_scene.left() + 180.0) / deg))
@@ -632,11 +636,14 @@ class MapTileEngine:
             partial = not dirty.boundingRect().contains(viewport.rect())
             painter.fillRect(viewport.rect(), view.backgroundBrush())
 
-            # 若存在位于地图下方的参考图，先绘制 below 参考图
-            if transparent_bg:
+            # Bathymetry is behind both reference stacks and all land.
+            if view.ocean.active or below_reference:
                 painter.save()
                 painter.setTransform(transform)
-                view.references.paint(painter, 'below')
+                if view.ocean.active:
+                    view.ocean.tiles.paint(painter, visible_scene)
+                if below_reference:
+                    view.references.paint(painter, 'below')
                 painter.restore()
 
             # 交互态（拖动/滚轮）只要有父/子级兜底瓦片就直接贴图（2~4ms），新瓦片交由空闲微任务补齐；

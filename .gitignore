@@ -12,6 +12,7 @@ imports/
 
 # Large geographical datasets
 /data/terrain/
+/data/ocean/
 data/**/*.geojson
 data/**/*.shp
 data/**/*.shx

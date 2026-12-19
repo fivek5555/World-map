@@ -45,6 +45,7 @@ def render_map(view,source,width=2400):
     try:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setTransform(QTransform(scale,0,0,scale,-source.left()*scale,-source.top()*scale))
+        view.ocean.export(painter, source, width)
         detail = getattr(view, 'lod', None)
         lod_active = bool(detail and detail.active())
         context = view.context

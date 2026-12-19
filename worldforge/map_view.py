@@ -116,6 +116,8 @@ class MapView(QGraphicsView):
         self.hydro = Hydrography(self)
         from .terrain import Terrain
         self.terrain = Terrain(self)
+        from .ocean import Ocean
+        self.ocean = Ocean(self)
         self._render_interacting = False
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
@@ -516,6 +518,7 @@ class MapView(QGraphicsView):
         self.city_overlay.bind(project)
         if self.political.project is not project:
             self.terrain.tiles.cancel()
+            self.ocean.tiles.cancel()
             self.hydro.tiles.cancel()
             self.tile_engine.clear()
             # Two saves can share the same base but have different ownership.
@@ -636,8 +639,10 @@ class MapView(QGraphicsView):
 
     def _begin_render_interaction(self):
         self._render_timer.stop()
-        if not self._render_interacting and self.terrain.active:
-            self.terrain.tiles.pause()
+        if not self._render_interacting:
+            for layer in (self.terrain, self.ocean):
+                if layer.active:
+                    layer.tiles.pause()
         self._render_interacting = True
         self.political.label_timer.stop()
 
@@ -646,7 +651,7 @@ class MapView(QGraphicsView):
         had_zoom = hasattr(self, 'pan_cache') and self.pan_cache.zoom_active
         if had_zoom:
             self.pan_cache.end_zoom(update=False)
-        resume_terrain = self._render_interacting and self.terrain.active
+        resume_raster = self._render_interacting and (self.terrain.active or self.ocean.active)
         if self._render_interacting:
             self._render_interacting = False
             self.tile_engine.resume_detail()
@@ -655,9 +660,9 @@ class MapView(QGraphicsView):
                 self.lod.sync()
             if self.political._label_pending:
                 self.political.update_labels(defer=self.tile_engine.active())
-        # The first settled paint schedules relief for the final camera only,
+        # The first settled paint schedules static rasters for the final camera only,
         # including small maps rendered through the scene instead of tiles.
-        if had_zoom or resume_terrain or (hasattr(self, 'tile_engine') and self.tile_engine.active()):
+        if had_zoom or resume_raster or (hasattr(self, 'tile_engine') and self.tile_engine.active()):
             self.viewport().update()
 
     def scrollContentsBy(self, dx, dy):
@@ -915,6 +920,7 @@ class MapView(QGraphicsView):
         if hasattr(self, 'tile_engine'):
             self.tile_engine.clear()
         self.terrain.close()
+        self.ocean.close()
         self.hydro.close()
         self.pan_cache.end()
         self._end_render_interaction()

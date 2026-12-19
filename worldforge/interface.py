@@ -48,6 +48,7 @@ def icon(path):
 def ocean(view,dark):
     view.pan_cache.end()
     view.pan_cache.end_zoom(update=False)
+    view.pan_cache.end_overlay(update=False)
     view.setBackgroundBrush(QColor('#33485D' if dark else '#4A627A'))
     view.tile_engine.clear()
     view.viewport().update()
@@ -90,6 +91,7 @@ def arrange(w,advanced):
             layers.addAction(bar.toggleViewAction())
     w.map_view.hydro.add_actions(layers)
     w.map_view.terrain.add_actions(layers)
+    w.map_view.ocean.add_actions(layers)
     layers.addSeparator()
     for title,flag in [('城市标记','markers'),('城市名称','names')]:
         action = layers.addAction(title)

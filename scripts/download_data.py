@@ -1,4 +1,4 @@
-"""Prepare the map data, optionally including global precomputed relief."""
+"""Prepare the map data, optionally including global relief and ocean depth."""
 import argparse
 import hashlib
 import sys
@@ -18,8 +18,8 @@ DATASETS = {
 }
 
 
-def prepare_relief():
-    from worldforge.terrain_data import ARCHIVE, SHA256, URL, prepare_terrain
+def ensure_archive(source):
+    ARCHIVE, SHA256, URL = source.ARCHIVE, source.SHA256, source.URL
     ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
     if not ARCHIVE.exists():
         from tempfile import NamedTemporaryFile
@@ -33,27 +33,37 @@ def prepare_relief():
                         out.write(chunk)
                         digest.update(chunk)
             if digest.hexdigest() != SHA256:
-                raise SystemExit("SR_LR.zip SHA256 mismatch. Existing data unchanged.")
+                raise SystemExit(f"{ARCHIVE.name} SHA256 mismatch. Existing data unchanged.")
             temp.rename(ARCHIVE)
         finally:
             if temp is not None:
                 temp.unlink(missing_ok=True)
-    prepare_terrain()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--terrain', action='store_true',
                         help='Also fetch SR_LR and prepare the global terrain pyramid.')
+    parser.add_argument('--ocean', action='store_true',
+                        help='Also prepare the Natural Earth bathymetry pyramid.')
+    parser.add_argument('--ocean-only', action='store_true',
+                        help='Prepare just ocean tiles and their required inputs.')
     args = parser.parse_args()
+    from worldforge.hydro_data import LAND, LAKES
+    if args.ocean_only and args.terrain:
+        parser.error('--ocean-only cannot be combined with --terrain')
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     for filename, expected in DATASETS.items():
+        if args.ocean_only and filename not in (LAND, LAKES):
+            continue
         target = DATA_DIR / filename
         if target.exists():
             with target.open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").hexdigest() == expected:
                     print(f"Already verified: {filename}")
                     continue
+            if args.ocean_only:
+                raise SystemExit(f"SHA256 mismatch for {filename}. Existing data unchanged.")
         with urlopen(BASE_URL + filename, timeout=90) as response:
             payload = response.read()
         if hashlib.sha256(payload).hexdigest() != expected:
@@ -63,12 +73,20 @@ def main():
         temporary.replace(target)
         print(f"Downloaded verified Natural Earth data: {target}")
 
+    if args.ocean or args.ocean_only:
+        from worldforge import ocean_data
+        ensure_archive(ocean_data)
+        ocean_data.prepare_ocean()
+        if args.ocean_only:
+            return
     from worldforge.places import prepare_places
     prepare_places()
     print("Built verified city catalogue")
     prepare_hydrography()
     if args.terrain:
-        prepare_relief()
+        from worldforge import terrain_data
+        ensure_archive(terrain_data)
+        terrain_data.prepare_terrain()
 
 
 if __name__ == "__main__":

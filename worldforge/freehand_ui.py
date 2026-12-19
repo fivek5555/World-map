@@ -321,6 +321,7 @@ class FreehandMixin(UnifiedMixin):
             self.map_view.pan_cache.end()
             self.map_view.pan_cache.end_zoom(update=False)
             self.map_view.terrain.close()
+            self.map_view.ocean.close()
             self.map_view.hydro.close()
             self.map_view.tile_engine.clear()
             self.map_view.political.label_timer.stop()

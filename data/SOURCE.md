@@ -80,3 +80,13 @@ Made with Natural Earth. 使用 [Natural Earth 公共领域数据](https://www.n
 | `SR_LR.prj` | `3259f0e55290a82b1350646f604e8a7ee1e2136c0320a40fad838ab40819fff8` |
 
 原始包保存在 `data/terrain/`，派生瓦片在 `work/cache/`。两者均排除在 Git 之外。关闭程序后运行 `.\.venv\Scripts\python.exe scripts\download_data.py --terrain` 可重新准备，详见[全球地形阴影指南](../docs/TERRAIN_v0.13.2.md)。
+
+## v0.13.3 全球海洋深浅
+
+2026-12-19 经用户验收批准正式归档。发布源码保留下载脚本和校验值，原始海洋数据及派生缓存保留在本地。
+
+- 2026-12-18 从 Natural Earth 官方存储取得 [1:10m Bathymetry 全套 ZIP](https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_bathymetry_all.zip)。[官方数据说明](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-bathymetry/)的整包版本和包内 12 份 VERSION.txt 均为 4.1.0。本版锁定整包，不混用单层下载项。
+- Made with Natural Earth. 采用[公共领域许可说明](https://www.naturalearthdata.com/about/terms-of-use/)。等深面由 SRTM Plus 制作，原始制图数据对 200 米等深面及岛屿、陡坡附近的形状做过概化。插值色阶仅表达相对深浅。
+- 本地原件 `data/ocean/ne_10m_bathymetry_all.zip`，15,577,186 字节，SHA-256 为 `9c5ea31402e5eb322a49f56136bfdc2732ab4e60c85720a4f83606f08088e5c2`。脚本逐层检查 WGS84 配准、版本和深度字段。深度以米为单位，分层为 0、200、1,000、2,000、3,000、4,000、5,000、6,000、7,000、8,000、9,000、10,000。
+- 复用上文 Natural Earth 1:10m v5.1.2 陆地和湖泊遮罩。预处理沿用 Plate Carrée，按相邻等深面距离插值并在海域内平滑。缓存指纹包含原包、两份遮罩数据、调色板、投影、算法版本和瓦片规格。原包和派生 SQLite 均排除于 Git。
+- 运行 `.\.venv\Scripts\python.exe scripts\download_data.py --ocean-only` 只准备海洋。详见[海洋深浅使用与恢复说明](../docs/OCEAN_v0.13.3.md)。
