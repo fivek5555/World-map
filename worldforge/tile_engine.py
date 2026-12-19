@@ -65,7 +65,8 @@ def fitted_zoom(density, width_deg, height_deg, budget, bytes_per_tile):
 
 
 def political_bytes(pm):
-    return pm.width() * pm.height() * 4 + getattr(pm, 'outline_bytes', 0)
+    return (pm.width() * pm.height() * 4 + getattr(pm, 'outline_bytes', 0)
+            + getattr(pm, 'edge_bytes', 0))
 
 
 def attach_outlines(pm, image):
@@ -88,6 +89,8 @@ class MapTileEngine:
 
     def __init__(self, view):
         self.view = view
+        from .border_shade import BorderShade
+        self.shade = BorderShade(self)
         self.enabled = True
         self.min_features = MIN_FEATURES_FOR_TILING
         self.max_bytes = DEFAULT_CACHE_BYTES
@@ -151,6 +154,11 @@ class MapTileEngine:
         return True
 
     def clear(self):
+        self.shade.index = None
+        self.shade.visible.clear()
+        self.shade.deferred.clear()
+        self.shade._grid = None
+        self.shade.cancel()
         self._pump_timer.stop()
         self.cache.clear()
         self._coord_fallback.clear()
@@ -161,6 +169,7 @@ class MapTileEngine:
 
     def invalidate_all(self, *, keep_fallback: bool = True):
         """数据或全局显示变更后递增版本；默认保留旧瓦片作为几毫秒过渡兜底防止闪烁。"""
+        self.shade.cancel()
         self._pump_timer.stop()
         self.version += 1
         self._pending_keys.clear()
@@ -176,7 +185,14 @@ class MapTileEngine:
         if scene_rect is None or scene_rect.isEmpty():
             return
         self.stats['rect_invalidations'] += 1
-        self._discard_matching(lambda key: tile_scene_rect(*key[5:]).intersects(scene_rect))
+        def changed(key):
+            rect = tile_scene_rect(*key[5:])
+            # Neighbouring masks sample a halo across a tile edge.
+            if getattr(self.cache.get(key), 'edge_radius', None):
+                margin = rect.width()*42/TILE_SIZE
+                rect = rect.adjusted(-margin,-margin,margin,margin)
+            return rect.intersects(scene_rect)
+        self._discard_matching(changed)
 
     def invalidate_aggregation(self):
         """Only LOD1 embeds visual clusters. Keep other levels hot."""
@@ -230,7 +246,16 @@ class MapTileEngine:
                 else:
                     layer.tiles.trim()
         while self.total_bytes > self.max_bytes and self.cache:
-            evicted_key, evicted_pm = self.cache.popitem(last=False)
+            evicted_key = next(iter(self.cache))
+            if evicted_key in self.shade.visible:
+                # Cold entries first, then optional masks. Never evict a visible
+                # political tile just to fit its tint and create a refill loop.
+                cold = next((k for k in self.cache if k not in self.shade.visible), None)
+                if cold is not None:
+                    evicted_key = cold
+                elif self.shade.reclaim():
+                    continue
+            evicted_pm = self.cache.pop(evicted_key)
             self.bytes_used -= political_bytes(evicted_pm)
             coord = (evicted_key[5], evicted_key[6], evicted_key[7])
             fb = self._coord_fallback.get(coord)
@@ -472,6 +497,8 @@ class MapTileEngine:
         for layer in (self.view.terrain, self.view.ocean):
             if layer.intersects_view():
                 budget -= layer.tiles.budget
+        # The optional border tint must never lower political resolution.
+        # Cropped masks yield to visible fills and outlines in trim().
         return fitted_zoom(scale * viewport.devicePixelRatioF(), viewport.width()/scale,
                            viewport.height()/scale, budget, 2*TILE_SIZE**2*4)
 
@@ -661,11 +688,19 @@ class MapTileEngine:
             coords = [(tx, ty) for tx in range(tx0, tx1 + 1) for ty in range(ty0, ty1 + 1)]
             coords.sort(key=lambda c: (-180.0 + (c[0] + 0.5) * deg - cx) ** 2 + (-90.0 + (c[1] + 0.5) * deg - cy) ** 2)
 
+            self.shade.set_view(prefix, z, tx0, tx1, ty0, ty1, coords)
             src_full = QRectF(0.0, 0.0, TILE_SIZE, TILE_SIZE)
             outlines = []
+            shadows = []
+            shade = self.shade if self.shade.active and visible_scene.intersects(self.shade.extent) else None
 
-            def draw_fill(target, pm, src):
+            def draw_fill(target, pm, src, key, core, fallback=False):
                 painter.drawPixmap(target, pm, src)
+                if shade is not None:
+                    if not fallback:
+                        shade.request(key,pm,core)
+                    if getattr(pm,'edge_shadow',None):
+                        shadows.append((core,pm,src))
                 layer = getattr(pm, 'outlines', None)
                 if layer is None:
                     return
@@ -691,13 +726,13 @@ class MapTileEngine:
                 if pm is not None:
                     self.cache.move_to_end(key)
                     self.stats['hits'] += 1
-                    draw_fill(draw_rect, pm, src_full)
+                    draw_fill(draw_rect, pm, src_full, key, t_rect)
                     continue
                 self.stats['misses'] += 1
                 if perf_counter() < deadline:
                     pm = self._render_tile(key)
                     self._put_tile(key, pm)
-                    draw_fill(draw_rect, pm, src_full)
+                    draw_fill(draw_rect, pm, src_full, key, t_rect)
                     continue
                 # 超出帧预算：立刻用父/子级兜底贴图，绝不阻塞主线程！
                 fb_pm, fb_rect = self._find_fallback(prefix, z, tx, ty)
@@ -708,15 +743,18 @@ class MapTileEngine:
                     ry0 = (t_rect.top() - fb_rect.top()) / fb_rect.height() * TILE_SIZE
                     rw = t_rect.width() / fb_rect.width() * TILE_SIZE
                     rh = t_rect.height() / fb_rect.height() * TILE_SIZE
-                    draw_fill(draw_rect, fb_pm, QRectF(rx0, ry0, rw, rh))
+                    draw_fill(draw_rect, fb_pm, QRectF(rx0, ry0, rw, rh), key, t_rect, True)
                 else:
                     # 连兜底都没有（极罕见的冷启动首帧），强制渲染避免露白
                     pm = self._render_tile(key)
                     self._put_tile(key, pm)
-                    draw_fill(draw_rect, pm, src_full)
+                    draw_fill(draw_rect, pm, src_full, key, t_rect)
                     continue
                 missing_for_later.append(key)
 
+            # Draw after all overlapping fills, once per non-overlapping core.
+            for core,pm,src in shadows:
+                shade.draw(painter,core,pm,src)
             # Hydrography can change without invalidating either political pass.
             if view.terrain.active:
                 view.terrain.tiles.paint(painter, visible_scene)

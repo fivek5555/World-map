@@ -215,6 +215,7 @@ def main(argv=None) -> int:
     parser.add_argument("--data", type=Path, default=DATA_PATH, help="ADM0 GeoJSON")
     parser.add_argument("--adm1-data", type=Path, default=ADM1_PATH)
     parser.add_argument("--smoke-test", action="store_true")
+    parser.add_argument("--border-demo", action="store_true", help="打开欧洲国界阴影试验副本")
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--historical-manifest", type=Path, help="本地历史数据集清单")
     parser.add_argument('--historical-dataset', help='明确加载正式目录中的数据集 ID')
@@ -243,6 +244,18 @@ def main(argv=None) -> int:
     requested = bool(args.historical_manifest or args.historical_dataset or args.history_catalog)
     window._historical_requested = requested
     window._historical_finished = not requested
+    window._demo_pending = args.border_demo and not requested
+    if window._demo_pending:
+        from .border_shade import open_demo
+        def ready_for_demo():
+            if window._closing or window.adm1_error:
+                return
+            if not window._is_map_ready():
+                QTimer.singleShot(100, ready_for_demo)
+                return
+            open_demo(window)
+            window._demo_pending = False
+        QTimer.singleShot(0, ready_for_demo)
     if requested:
         history_started = perf_counter()
         def finish_historical_layout():
@@ -279,10 +292,12 @@ def main(argv=None) -> int:
         started = perf_counter()
         def finish_when_ready():
             layer = window.map_view.layers.get("ADM1")
-            if not window.adm1_error and (not (layer and layer.ready) or not window._historical_finished) and perf_counter() - started < 90:
+            if not window.adm1_error and (not (layer and layer.ready) or not window._historical_finished or window._demo_pending) and perf_counter() - started < 90:
                 QTimer.singleShot(100, finish_when_ready)
                 return
             result = int(bool(window.adm1_error) or not (layer and layer.ready))
+            if args.border_demo and not requested:
+                result |= int(window._demo_pending or not window.map_view.tile_engine.shade.active)
             if args.screenshot:
                 args.screenshot.parent.mkdir(parents=True, exist_ok=True)
                 if not window.grab().save(str(args.screenshot)):

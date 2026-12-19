@@ -57,6 +57,7 @@ class PoliticalGeometry:
         self._boundary=GeometryCollection()
         self._boundary_dirty=False
         self.repaired_ids=set()
+        self.revision = 0
         self.union_count=0
         self.dirty_features=set()
 
@@ -122,6 +123,7 @@ class PoliticalGeometry:
             raise PoliticalGeometryError(f'无法合并政治边界：{exc}') from exc
         self.countries=countries
         if changed:
+            self.revision += 1
             self._boundary_dirty=True
         self.dirty_features.clear()
         return changed

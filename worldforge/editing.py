@@ -95,7 +95,7 @@ class EditingMixin(VisualizationMixin):
             title+=f" — {self.container_path.name}"
         if self.editor.dirty or any(ws.editor.dirty for key,ws in getattr(self,'geographies',{}).items() if key!=getattr(self,'active_geography',None)):
             title+=" *"
-        self.setWindowTitle(title)
+        self.setWindowTitle(title + " · 全球国界阴影试用版")
 
     def _apply_edit(self,event):
         if event.city_ids:

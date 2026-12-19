@@ -92,6 +92,7 @@ def arrange(w,advanced):
     w.map_view.hydro.add_actions(layers)
     w.map_view.terrain.add_actions(layers)
     w.map_view.ocean.add_actions(layers)
+    w.map_view.tile_engine.shade.add_actions(layers)
     layers.addSeparator()
     for title,flag in [('城市标记','markers'),('城市名称','names')]:
         action = layers.addAction(title)

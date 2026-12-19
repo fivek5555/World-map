@@ -24,6 +24,12 @@ class RegionMixin:
             self.map_view.lod.policy.manual = self.lod_selector.currentData()
             self.map_view.lod.scale_changed()
             self.map_view.lod.sync()
+            # A tile-backed view can change detail with no visible scene items
+            # changing bounds. Schedule the whole viewport at the new prefix.
+            engine = self.map_view.tile_engine
+            if engine.active() or engine.shade.active:
+                engine.shade.cancel()
+                self.map_view.viewport().update()
         self.lod_selector.currentIndexChanged.connect(detail_changed)
         self.map_view.lod_changed.connect(lambda level: self.lod_status.setText(f'当前 LOD {level}'))
         detail_changed()

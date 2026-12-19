@@ -493,7 +493,12 @@ class DetailController:
                 if not full_tile_dirty:
                     dirty_countries_rect = dirty_countries_rect.united(removed_item.boundingRect())
                 view.scene().removeItem(removed_item)
+            # Equal RGB values do not imply the same border identity.
+            old_groups = {cid: fid for cid, _, fid in prev_sig[2]} if prev_sig and faction_mode else {}
             for cid, shape in engine.countries.items():
+                if faction_mode and not full_tile_dirty and old_groups.get(cid) != project.countries[cid].faction_id:
+                    x0, y0, x1, y1 = shape.geometry.bounds
+                    dirty_countries_rect |= QRectF(x0, -y1, x1-x0, y1-y0)
                 key = (id(shape),shape.members)
                 previous = self.country_cache.get(cid)
                 item_key = 'country:' + cid

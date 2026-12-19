@@ -640,6 +640,7 @@ class MapView(QGraphicsView):
     def _begin_render_interaction(self):
         self._render_timer.stop()
         if not self._render_interacting:
+            self.tile_engine.shade.cancel()
             for layer in (self.terrain, self.ocean):
                 if layer.active:
                     layer.tiles.pause()
@@ -651,7 +652,7 @@ class MapView(QGraphicsView):
         had_zoom = hasattr(self, 'pan_cache') and self.pan_cache.zoom_active
         if had_zoom:
             self.pan_cache.end_zoom(update=False)
-        resume_raster = self._render_interacting and (self.terrain.active or self.ocean.active)
+        resume_raster = self._render_interacting and (self.terrain.active or self.ocean.active or self.tile_engine.shade.active)
         if self._render_interacting:
             self._render_interacting = False
             self.tile_engine.resume_detail()
