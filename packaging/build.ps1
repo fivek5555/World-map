@@ -3,6 +3,7 @@ param(
     [string]$Python,
     [string]$ResourcesFrom,
     [switch]$Offline,
+    [switch]$TrialOnly,
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -77,6 +78,10 @@ try {
     Assert-WorldForgeExit 'PyInstaller'
     & $py packaging/stage.py "$temp\dist\WorldForge" "$out\WorldForge"
     Assert-WorldForgeExit '组装离线资源'
+    if ($TrialOnly) {
+        Write-Output "试用程序构建完成 $out"
+        return
+    }
     & $py packaging/distribute.py $out
     Assert-WorldForgeExit '生成安装包与便携版'
     Write-Output "构建完成 $out"

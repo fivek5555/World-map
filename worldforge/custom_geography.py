@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 import re
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from shapely import union_all
 from shapely.geometry import Polygon, MultiPolygon
@@ -34,16 +34,6 @@ def custom_reference(features, dataset_id, name, year):
     free=dataset_id.startswith('user-freehand-')
     return HistoricalRef('User freehand edits of source geography' if free else SOURCE, 'WorldForge freehand 1' if free else VERSION, fingerprint(features), 'user-polygons', dataset_id,
                          name, year, 'Source dataset licenses retained; user geometry edits' if free else LICENSE, tuple(bounds), 'OGC:CRS84', 'strict', hashlib.sha256(b'WorldForge freehand 1').hexdigest() if free else MAPPING_SHA)
-
-
-def new_custom_project(name, year):
-    from .project import Project
-    key = 'user-extracted-' + str(uuid4())
-    ref = custom_reference((), key, name, year)
-    meta = HistoricalMetadata(key, name, year, 'user-extracted', 'user-polygons', SOURCE,
-                              LICENSE, True, status='experimental',
-                              coverage_note='用户从参考图片人工确认的局部轮廓，非完整历史GIS数据。')
-    return Project(ref, geography_metadata=meta, custom_features=())
 
 
 def validate_custom_features(features, ref):
@@ -85,21 +75,10 @@ def validate_custom_features(features, ref):
         if not MultiPolygon([Polygon(rings[0], rings[1:]) for rings in feature.polygons]).is_valid:
             raise ValueError('地块各部分发生自重叠')
         if any(shape.intersection(other).area > 1e-9 for other in shapes):
-            raise ValueError('提取地块与已有地块发生面积重叠；请取消或重新识别')
+            raise ValueError('历史地块之间存在面积重叠，请核对原存档')
         shapes.append(shape)
         ids.add(feature.feature_id)
     return ids
-
-
-def feature_from_candidate(candidate, ref, layer, seeds, options, coefficients, name):
-    parts = candidate.geography.geoms if candidate.geography.geom_type == 'MultiPolygon' else (candidate.geography,)
-    polygons = tuple((tuple(part.exterior.coords), *(tuple(ring.coords) for ring in part.interiors)) for part in parts)
-    provenance = {'manual_extraction': True, 'algorithm': VERSION, 'source_layer_id': layer.layer_id,
-                  'image_sha256': layer.image_sha256, 'image_name': layer.name, 'year': layer.year,
-                  'seeds': [list(seed) for seed in seeds], 'parameters': asdict(options),
-                  'effective_pixel_to_scene': list(coefficients), 'warnings': list(candidate.warnings)}
-    return MapFeature(f'hist:{ref.dataset_id}:{uuid4()}', name.strip(), polygons, provenance, 1,
-                      ref.name, '', '')
 
 
 @dataclass(frozen=True)

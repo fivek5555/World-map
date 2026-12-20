@@ -36,7 +36,7 @@ def _pen(item, color):
         item.setPen(pen)
 
 
-def apply_theme(view, theme, *, layers=True):
+def apply_theme(view, theme, *, layers=True, night_mode=False):
     view.finish_stroke()
     view.pan_cache.end()
     view.pan_cache.end_zoom(update=False)
@@ -47,8 +47,8 @@ def apply_theme(view, theme, *, layers=True):
         night = getattr(view,'night_action',None)
         if night:
             with QSignalBlocker(night):
-                night.setChecked(False)
-        view.setBackgroundBrush(QColor(theme.sea))
+                night.setChecked(night_mode)
+        view.setBackgroundBrush(QColor('#33485D' if night_mode else theme.sea))
         lod = view.lod
         lod.fine_pen.setColor(QColor(theme.fine))
         lod.unit_pen.setColor(QColor(theme.region))
@@ -103,7 +103,8 @@ def customize(view):
     dlg.setWindowTitle('自定义地图配色')
     layout = QFormLayout(dlg)
     t = view.theme
-    values = [t.sea,t.land,t.border,t.fine,t.region,*t.water]
+    sea = '#33485D' if view.night_action.isChecked() else t.sea
+    values = [sea,t.land,t.border,t.fine,t.region,*t.water]
     def add(i, title):
         button = QPushButton()
         def display():

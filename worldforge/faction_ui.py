@@ -1,11 +1,10 @@
 """Right-hand faction controls. All mutations go through the active Editor."""
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDockWidget,
-    QGridLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMessageBox,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDockWidget,
+    QGridLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
     QPushButton, QVBoxLayout, QWidget)
 
-from .emblem_ui import ICON_SIZE, edit_emblem
+from .emblem_ui import ICON_SIZE, edit_identity
 
 ROLE = Qt.ItemDataRole.UserRole
 
@@ -26,16 +25,12 @@ class FactionDock(QDockWidget):
         grid = QGridLayout()
         layout.addLayout(grid)
         self.controls = []
-        for i,(title,operation) in enumerate([('新建阵营',self.create),('重命名',self.rename),
-                                              ('更改颜色',self.recolor),('解散阵营',self.remove)]):
+        for i,(title,operation) in enumerate([('创建阵营',self.create), ('编辑阵营',self.edit), ('解散',self.remove)]):
             button = QPushButton(title)
             button.clicked.connect(lambda checked=False, op=operation:self.run(op))
             self.controls.append(button)
-            grid.addWidget(button,i//2,i%2)
-        badge = QPushButton('编辑阵营徽章…')
-        badge.clicked.connect(lambda: edit_emblem(self.host,self.current(),True))
-        self.controls.append(badge)
-        grid.addWidget(badge,2,0,1,2)
+            grid.addWidget(button,0,i)
+        self.groups.itemDoubleClicked.connect(lambda _: self.controls[1].click())
         self.groups.setIconSize(ICON_SIZE)
         self.stats = QLabel()
         self.stats.setWordWrap(True)
@@ -152,24 +147,13 @@ class FactionDock(QDockWidget):
         self.host.statusBar().showMessage('当前编辑国家 · '+self.host.editor.project.countries[cid].name, 3500)
 
     def create(self, ed):
-        from .interface import PALETTE
-        name,ok = QInputDialog.getText(self,'新建阵营','阵营名称')
-        if ok:
-            fid,event = ed.create_faction(name,PALETTE[len(ed.project.factions)%len(PALETTE)])
-            self.host._apply_edit(event)
+        fid = edit_identity(self.host, faction=True)
+        if fid:
             self.groups.setCurrentRow(list(ed.project.factions).index(fid))
 
-    def rename(self, ed):
-        fid = self.current()
-        name,ok = QInputDialog.getText(self,'重命名阵营','阵营名称',text=ed.project.factions[fid].name)
-        if ok:
-            self.host._apply_edit(ed.update_faction(fid,name=name))
-
-    def recolor(self, ed):
-        fid = self.current()
-        color = QColorDialog.getColor(QColor(ed.project.factions[fid].color),self,'选择阵营颜色')
-        if color.isValid():
-            self.host._apply_edit(ed.update_faction(fid,color=color.name()))
+    def edit(self, ed):
+        if self.current():
+            edit_identity(self.host, self.current(), faction=True)
 
     def remove(self, ed):
         fid = self.current()

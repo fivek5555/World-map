@@ -46,16 +46,10 @@ class GeographyMixin:
         for text, callback in [('导入 GeoJSON / Shapefile…', self._import_geography_dialog),
                                ('加载历史数据清单…', self._load_geography_dialog),
                                ('加载本地 1914 测试案例（部分覆盖）', self._load_1914_case),
-                               ('定位当前历史数据集', self.zoom_to_geography),
-                               ('覆盖与重叠报告…', self._coverage_dialog)]:
+                               ('定位当前历史数据集', self.zoom_to_geography)]:
             button = QPushButton(text)
             button.clicked.connect(callback)
             layout.addWidget(button)
-        self.geography_visible = QCheckBox('显示当前可编辑地理图层')
-        self.geography_visible.setChecked(True)
-        self.geography_visible.toggled.connect(lambda value: self.layer_actions['ADM1'].setChecked(value))
-        self.layer_actions['ADM1'].toggled.connect(self.geography_visible.setChecked)
-        layout.addWidget(self.geography_visible)
         note = QLabel('每个数据集为独立项目工作区，切换保留未保存修改及撤销记录。\n'
                       '普通划归与手绘切割共用当前项目和撤销记录。历史地理源仍需匹配。')
         note.setWordWrap(True)

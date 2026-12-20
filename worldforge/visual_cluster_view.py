@@ -64,7 +64,7 @@ class VisualClusterOverlay:
             self.lod.view.scene().removeItem(self.lod.items.pop(key))
     def start(self):
         if self.disposed or self.request is None:return
-        if hasattr(self.lod.view.window(),'statusBar'):self.lod.view.window().statusBar().showMessage('LOD1：正在后台准备视觉地区，先保留政治边界与用户Region…')
+        if hasattr(self.lod.view.window(),'statusBar'):self.lod.view.window().statusBar().showMessage('正在准备地区边界…', 1800)
         worker=ClusterWorker(self.cache,self.request,self.lod.view);self.worker=worker
         def publish(result):
             token,cells,metrics=result
@@ -82,10 +82,10 @@ class VisualClusterOverlay:
                 tile_engine.invalidate_aggregation()
                 self.lod.view.viewport().update()
             if self.lod.level==1 and hasattr(self.lod.view.window(),'statusBar'):
-                self.lod.view.window().statusBar().showMessage(f'LOD1：视觉地区已就绪，隐藏 {metrics["hidden_shared_edges"]} 对共享内部边界；不改变编辑分组')
+                self.lod.view.window().statusBar().showMessage('地区边界已就绪', 1500)
         def on_failed(text):
             if not self.disposed and hasattr(self.lod.view.window(),'statusBar'):
-                self.lod.view.window().statusBar().showMessage('LOD1自动视觉聚合失败：'+text)
+                self.lod.view.window().statusBar().showMessage('地区边界加载失败：'+text)
         def finish():
             if self.worker is worker:
                 self.worker=None

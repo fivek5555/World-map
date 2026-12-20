@@ -162,39 +162,55 @@ class Editor(CityEditing):
             raise ValueError("架空国家不存在")
         self.project.current_country_id = country_id
 
-    def create_country(self, name, color):
+    def _check_emblem(self, art, previous=None):
+        if art is None:
+            return
+        validate_emblem(art)
+        p = self.project
+        size = sum(len(c.emblem.data) for table in (p.countries, p.factions)
+                   for c in table.values() if c is not previous and c.emblem)
+        if size + len(art.data) > MAX_TOTAL:
+            raise ValueError('国旗与徽章编码合计不能超过 64 MiB')
+
+    def create_country(self, name, color, *, emblem=None):
         self._ensure_idle()
+        self._check_emblem(emblem)
         country_id = str(uuid4())
-        country = Country(country_id, valid_name(name), valid_color(color))
+        country = Country(country_id, valid_name(name), valid_color(color), emblem=emblem)
         event = self._execute(Command("country", country_id, None, country))
         self.set_current(country_id)
         return country_id, event
 
-    def set_emblem(self, key, art, *, faction=False):
+    def create_faction(self, name, color, *, emblem=None):
         self._ensure_idle()
-        p = self.project
-        entity = (p.factions if faction else p.countries)[key]
-        if art is not None:
-            validate_emblem(art)
-            size = sum(len(c.emblem.data) for table in (p.countries,p.factions)
-                       for c in table.values() if c is not entity and c.emblem)
-            if size + len(art.data) > MAX_TOTAL:
-                raise ValueError('国旗与徽章编码合计不能超过 64 MiB')
-        if entity.emblem == art:
-            return Change(art_only=True)
-        return self._execute(Command('badge' if faction else 'flag', key, entity,
-                                     replace(entity, emblem=art)))
-
-    def create_faction(self, name, color):
+        self._check_emblem(emblem)
         fid = str(uuid4())
-        faction = Faction(fid, valid_name(name, "阵营"), valid_color(color))
+        faction = Faction(fid, valid_name(name, "阵营"), valid_color(color), emblem)
         return fid, self._execute(Command('faction', fid, None, faction))
 
+    def update_identity(self, key, *, faction=False, name=None, color=None, emblem=...):
+        """Commit the entire dialog as one undoable command, retaining membership."""
+        self._ensure_idle()
+        p = self.project
+        old = (p.factions if faction else p.countries)[key]
+        art = old.emblem if emblem is ... else emblem
+        if art != old.emblem:
+            self._check_emblem(art, old)
+        new = replace(old, name=old.name if name is None else valid_name(name, '阵营' if faction else '国家'),
+                      color=old.color if color is None else valid_color(color), emblem=art)
+        if old == new:
+            return Change(art_only=True)
+        if (old.name, old.color) == (new.name, new.color):
+            kind = 'badge' if faction else 'flag'
+        else:
+            kind = 'faction' if faction else 'country'
+        return self._execute(Command(kind, key, old, new))
+
+    def set_emblem(self, key, art, *, faction=False):
+        return self.update_identity(key, faction=faction, emblem=art)
+
     def update_faction(self, fid, *, name=None, color=None):
-        old = self.project.factions[fid]
-        new = replace(old, name=old.name if name is None else valid_name(name, "阵营"),
-                      color=old.color if color is None else valid_color(color))
-        return self._execute(Command('faction', fid, old, new))
+        return self.update_identity(fid, faction=True, name=name, color=color)
 
     def transfer_members(self, country_ids, fid):
         if fid is not None and fid not in self.project.factions:
@@ -257,11 +273,7 @@ class Editor(CityEditing):
         return self._execute(Command('custom_features', '', self.project.custom_features, features))
 
     def update_country(self, country_id, *, name=None, color=None):
-        self._ensure_idle()
-        old = self.project.countries[country_id]
-        new = replace(old, name=valid_name(name) if name is not None else old.name,
-                      color=valid_color(color) if color is not None else old.color)
-        return self._execute(Command("country", country_id, old, new))
+        return self.update_identity(country_id, name=name, color=color)
 
     def assign(self, feature_id, country_id):
         return self.assign_many((feature_id,), country_id)

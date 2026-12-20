@@ -57,6 +57,36 @@ class ArtTests(unittest.TestCase):
         self.assertEqual(p.factions[f].emblem,self.art)
         self.assertEqual(p.countries[c].faction_id,f)
 
+    def test_identity_dialog_is_one_transaction(self):
+        e,c,f = self.ed,self.cid,self.fid
+        e.transfer_members([c], f)
+        e.assign('x', c)
+        for key, group in [(c,False),(f,True)]:
+            table = e.project.factions if group else e.project.countries
+            before = table[key]
+            pos = e.history_position
+            e.update_identity(key, faction=group, name='新名称', color='#334455', emblem=self.art)
+            after = table[key]
+            self.assertEqual((after.name,after.color,after.emblem),('新名称','#334455',self.art))
+            self.assertEqual(e.history_position,pos+1)
+            e.undo()
+            self.assertEqual(table[key],before)
+            e.redo()
+            self.assertEqual(table[key],after)
+            with self.assertRaises(ValueError):
+                e.update_identity(key, faction=group, name='', color='#123456', emblem=None)
+            self.assertEqual(table[key],after)
+            self.assertTrue(e.update_identity(key, faction=group, emblem=None).art_only)
+            self.assertTrue(e.undo().art_only)
+        self.assertEqual(e.project.countries[c].faction_id,f)
+        self.assertEqual(e.project.ownership,{'x':c})
+        for create,table in [(e.create_country,e.project.countries),(e.create_faction,e.project.factions)]:
+            key,_ = create('新建', '#123456', emblem=self.art)
+            e.undo()
+            self.assertNotIn(key,table)
+            e.redo()
+            self.assertEqual(table[key].emblem,self.art)
+
     def test_tampering_inside_valid_envelope(self):
         self.ed.set_emblem(self.cid,self.art)
         d = json.loads(encode_project(self.ed.project))

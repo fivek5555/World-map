@@ -301,7 +301,11 @@ def run():
                     for rep in range(args.rounds):
                         if args.with_reference:
                             from dataclasses import replace
-                            ref=w.import_reference(args.with_reference,year=1949)
+                            import sys
+                            from pathlib import Path
+                            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tests'))
+                            from legacy_maps import install_reference
+                            ref=install_reference(w, args.with_reference,year=1949)
                             w.replace_reference(replace(ref,opacity=.35,adjustment=(2.,-1.,3.,1.02)))
                         workflow(w, v, timed, settle, out, rep, data)
                         record()

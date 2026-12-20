@@ -11,15 +11,12 @@ class RegionMixin:
         self.region_dock = dock
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.addWidget(QLabel('多选基础地块后创建地区；分组不改变国家归属。'))
-        lod_toolbar = self.addToolBar('边界细节')
-        self.lod_selector = QComboBox()
-        for text, value in [('自动 LOD', None), ('LOD 0 国家', 0), ('LOD 1 地区', 1), ('LOD 2 地块', 2)]:
-            self.lod_selector.addItem(text, value)
-        self.lod_status = QLabel('')
-        lod_toolbar.addWidget(self.lod_selector)
-        lod_toolbar.addWidget(self.lod_status)
-        self.lod_selector.setToolTip('仅调整矢量显示细节，不消除参考图片内的线条，不改变编辑工具或地块命中。自动层级依据相对全图缩放并保留迟滞；LOD1现代及完整手绘地图只显示Region外轮廓，未分组地块保持中性填充/政治色；局部历史图层保留历史单位边界。')
+        layout.addWidget(QLabel('地区分组不改变国家归属'))
+        # Private level selector retained for deterministic render diagnostics only.
+        self.lod_selector = QComboBox(self)
+        self.lod_selector.hide()
+        for level in (None, 0, 1, 2):
+            self.lod_selector.addItem('', level)
         def detail_changed():
             self.map_view.lod.policy.manual = self.lod_selector.currentData()
             self.map_view.lod.scale_changed()
@@ -31,14 +28,12 @@ class RegionMixin:
                 engine.shade.cancel()
                 self.map_view.viewport().update()
         self.lod_selector.currentIndexChanged.connect(detail_changed)
-        self.map_view.lod_changed.connect(lambda level: self.lod_status.setText(f'当前 LOD {level}'))
         detail_changed()
-        toolbar = self.addToolBar('编辑单位')
         self.region_mode_selector = QComboBox()
         self.region_mode_selector.addItem('精细地块编辑', False)
         self.region_mode_selector.addItem('地区整体编辑', True)
         self.region_mode_selector.setToolTip('地区模式：浏览工具下已选国家时单击直接整体划归；选择工具仅选择。中键或空格拖动平移。')
-        toolbar.addWidget(self.region_mode_selector)
+        layout.addWidget(self.region_mode_selector)
         self.region_mode_selector.currentIndexChanged.connect(lambda: self.map_view.set_region_mode(self.region_mode_selector.currentData()))
         self.map_view.feature_clicked.connect(self._region_map_clicked)
         self.region_list = QListWidget()
@@ -58,11 +53,15 @@ class RegionMixin:
             button.clicked.connect(lambda checked=False, fn=callback: self._region_action(fn))
             layout.addWidget(button)
             self.region_buttons.append(button)
-        dock.setWidget(body)
+        from PySide6.QtWidgets import QScrollArea
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setWidget(body)
+        dock.setWidget(scroll)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
         self.tabifyDockWidget(self.country_panel, dock)
         self.country_panel.raise_()
-        self.menuBar().addMenu('地区').addAction(dock.toggleViewAction())
         self.refresh_regions()
 
     def _region_map_clicked(self, feature):

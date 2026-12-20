@@ -3,8 +3,8 @@ from pathlib import Path
 from .runtime import documents
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QColor, QKeySequence
-from PySide6.QtWidgets import QColorDialog, QFileDialog, QInputDialog, QMessageBox
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from . import __version__
 from .country_panel import CountryPanel
@@ -22,8 +22,7 @@ class EditingMixin(VisualizationMixin):
         self.country_panel=CountryPanel(self)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea,self.country_panel)
         self.country_panel.create_requested.connect(self._create_country_dialog)
-        self.country_panel.rename_requested.connect(self._rename_country_dialog)
-        self.country_panel.color_requested.connect(self._color_country_dialog)
+        self.country_panel.edit_requested.connect(self._edit_country_dialog)
         self.country_panel.delete_requested.connect(self.delete_current_country)
         self.country_panel.assign_requested.connect(self.assign_selected)
         self.country_panel.clear_requested.connect(self.clear_selected)
@@ -45,15 +44,12 @@ class EditingMixin(VisualizationMixin):
             action.triggered.connect(lambda checked=False,fn=callback:fn())
             project_menu.addAction(action)
             self.project_actions[key]=action
-        edit_menu=self.menuBar().addMenu("编辑")
         self.undo_action=QAction("撤销",self)
         self.undo_action.setShortcut(QKeySequence("Ctrl+Z"))
         self.undo_action.triggered.connect(lambda:self._apply_edit(self.editor.undo()))
         self.redo_action=QAction("重做",self)
         self.redo_action.setShortcut(QKeySequence("Ctrl+Y"))
         self.redo_action.triggered.connect(lambda:self._apply_edit(self.editor.redo()))
-        edit_menu.addAction(self.undo_action)
-        edit_menu.addAction(self.redo_action)
         self._setup_visualization()
         self._refresh_editor_ui()
 
@@ -80,6 +76,7 @@ class EditingMixin(VisualizationMixin):
         for action in self.project_actions.values():
             action.setEnabled(ready and not self.editor.stroke_active)
         self.export_action.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
+        self.works_action.setEnabled(ready and not self.editor.stroke_active)
         self.display_selector.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
         self._refresh_title()
         self.refresh_references()
@@ -144,33 +141,14 @@ class EditingMixin(VisualizationMixin):
         return country_id
 
     def _create_country_dialog(self):
-        name,ok=QInputDialog.getText(self,"创建架空国家","国家名称：")
-        if not ok:
-            return
-        try:
-            from .interface import suggested_color
-            self.create_country(name,suggested_color(self))
-        except ValueError as exc:
-            QMessageBox.warning(self,"无法创建国家",str(exc))
+        from .emblem_ui import edit_identity
+        edit_identity(self)
 
-    def _rename_country_dialog(self):
-        current=self.editor.project.countries.get(self.editor.project.current_country_id)
-        if current is None:
-            return
-        name,ok=QInputDialog.getText(self,"重命名国家","国家名称：",text=current.name)
-        if ok:
-            try:
-                self._apply_edit(self.editor.update_country(current.country_id,name=name))
-            except ValueError as exc:
-                QMessageBox.warning(self,"无法重命名",str(exc))
-
-    def _color_country_dialog(self):
-        current=self.editor.project.countries.get(self.editor.project.current_country_id)
-        if current is None:
-            return
-        color=QColorDialog.getColor(QColor(current.color),self,"国家颜色")
-        if color.isValid():
-            self._apply_edit(self.editor.update_country(current.country_id,color=color.name()))
+    def _edit_country_dialog(self):
+        from .emblem_ui import edit_identity
+        key = self.editor.project.current_country_id
+        if key is not None:
+            edit_identity(self, key)
 
     def _current_country_changed(self,country_id):
         self.map_view.cancel_stroke()

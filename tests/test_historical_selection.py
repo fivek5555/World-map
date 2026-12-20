@@ -11,9 +11,7 @@ from shapely.geometry import Polygon, MultiPolygon
 from shapely.affinity import affine_transform
 
 import test_region_mode as fixtures
-from worldforge.boundary_extraction import ExtractionCandidate, ExtractionOptions
-from worldforge.custom_geography import new_custom_project, feature_from_candidate
-from worldforge.extraction_ui import effective_coefficients
+from legacy_maps import install_reference, new_custom_project, legacy_feature
 from worldforge.georeferencing import ControlPoint, fit_affine
 from worldforge.project import Editor
 
@@ -47,7 +45,7 @@ class HistoricalSelectionTests(unittest.TestCase):
         painter.fillRect(110, 40, 70, 50, QColor('#b78bc9'))
         painter.end()
         assert image.save(str(self.image_path))
-        reference = self.window.import_reference(self.image_path, year=1914)
+        reference = install_reference(self.window, self.image_path, year=1914)
         points = tuple(ControlPoint(x,y,x*.1-1,16-y*.1) for x,y in ((0,0),(220,0),(0,180),(220,180)))
         self.reference = replace(reference, opacity=1, stack='above', control_points=points,
                                  transform=fit_affine(points).coefficients)
@@ -62,9 +60,7 @@ class HistoricalSelectionTests(unittest.TestCase):
                   Polygon(rectangle(0,6,6,6).exterior.coords, [rectangle(2,8,2,2).exterior.coords])]
         features = []
         for name, shape in zip(('相邻西区','相邻东区','分离岛屿地区','带洞地区'), shapes):
-            candidate = ExtractionCandidate(affine_transform(shape,[10,0,0,-10,10,160]), shape, 100, 1, 0, ())
-            features.append(feature_from_candidate(candidate, target.dataset, self.reference,
-                            [(20,140)], ExtractionOptions(), effective_coefficients(self.reference), name))
+            features.append(legacy_feature(shape, target.dataset, self.reference, name))
         editor.set_custom_features(tuple(features))
         self.window._activate_user_project(target, editor)
         self.key = self.window.active_geography
@@ -76,7 +72,6 @@ class HistoricalSelectionTests(unittest.TestCase):
         self.app.processEvents()
 
     def tearDown(self):
-        if self.window.extraction_dialog: self.window.extraction_dialog.close()
         for workspace in self.window.geographies.values(): workspace.editor.mark_saved()
         fixtures.RegionModeTests.tearDown(self)
         self.temp.cleanup()
@@ -173,7 +168,7 @@ class HistoricalSelectionTests(unittest.TestCase):
                             (QPointF(24,-2),'只读背景')):
             self.window._historical_pointer(point)
             self.assertIn(text,self.window.historical_hover_info.text())
-        self.assertIn('已创建 4',self.window.historical_selection_info.text())
+        self.assertIn('历史地块 · 4',self.window.historical_selection_info.text())
         self.assertTrue(all(item.acceptedMouseButtons() == Qt.MouseButton.NoButton for item in self.view.references.items.values()))
         self.assertTrue(self.view.viewport().hasMouseTracking())
         local = QPointF(self.view.mapFromScene(QPointF(12,-9)))
@@ -205,23 +200,18 @@ class HistoricalSelectionTests(unittest.TestCase):
         self.window._apply_edit(editor.set_custom_features(editor.project.custom_features[:3]))
         self.assertIsNone(self.view.feature_at(QPointF(1,-7)))
         self.assertIsNot(first,self.view.layers['ADM1'].hit_index)
-        self.assertIn('已创建 3',self.window.historical_selection_info.text())
+        self.assertIn('历史地块 · 3',self.window.historical_selection_info.text())
         self.window._apply_edit(editor.undo())
         self.click(1,7)
         self.assertEqual(self.view.selected_ids,{self.ids[3]})
-        self.assertIn('已创建 4',self.window.historical_selection_info.text())
+        self.assertIn('历史地块 · 4',self.window.historical_selection_info.text())
         index = self.view.layers['ADM1'].hit_index
         self.click(15,1,Qt.KeyboardModifier.ShiftModifier)
         self.assertIs(self.view.layers['ADM1'].hit_index,index)
 
-    def test_reference_micro_adjustment_keeps_its_explicit_click_mode(self):
+    def test_legacy_reference_does_not_intercept_selection(self):
         self.view.cancel_selection()
         self.window.reference_list.setCurrentRow(0)
-        self.window.reference_move.setChecked(True)
-        self.assertIn('自由微调',self.window.historical_hover_info.text())
-        self.click(2,2)
-        self.assertFalse(self.view.selected_ids)
-        self.window.reference_move.setChecked(False)
         self.click(2,2)
         self.click(6,2,Qt.KeyboardModifier.ControlModifier)
         self.assertEqual(self.view.selected_ids,set(self.ids[:2]))

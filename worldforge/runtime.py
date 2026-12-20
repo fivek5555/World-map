@@ -9,13 +9,13 @@ from logging.handlers import RotatingFileHandler
 
 FROZEN = getattr(sys,'frozen',False)
 ROOT = Path(sys._MEIPASS) if FROZEN else Path(__file__).resolve().parents[1]
-HOME = (Path(os.environ.get('LOCALAPPDATA',Path.home()/'AppData/Local'))/'WorldForge'
+HOME = (Path(os.environ.get('LOCALAPPDATA',Path.home()/'AppData/Local'))/'WorldForge'/'Trial-1.0.1'
         if FROZEN else ROOT/'work')
 CACHE = HOME/'cache'
 BUILTINS = ROOT/'maps' if FROZEN else CACHE
 ASSETS = ROOT/'assets'
 DOCS = ROOT/'docs'
-FIX = '请退出程序并重新运行安装包，选择原安装目录修复。' if FROZEN else '请运行 scripts/download_data.py 恢复数据。'
+FIX = '请退出试用版，重新解压完整试用包并保留 _internal 目录。' if FROZEN else '请运行 scripts/download_data.py 恢复数据。'
 bad = set()
 
 

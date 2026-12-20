@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QMenu
-from PySide6.QtGui import QColor, QTransform
+from PySide6.QtGui import QTransform
 from PySide6.QtCore import QRectF
 from .loader import GeoJSONSource, ADM1_PATH, ADM1_SHA256
 from .models import MapFeature
@@ -56,8 +56,6 @@ def bind(view,project,job,folder):
     for layer in (view.hydro,view.ocean,view.terrain,view.tile_engine.shade):
         layer.add_actions(menu)
     apply_view(view,job['display'])
-    if job['display']['night']:
-        view.setBackgroundBrush(QColor('#33485D'))
     view.lod.sync()
     until = time.monotonic()+180
     while view.lod.coast_render.worker or view.lod.aggregation.worker:

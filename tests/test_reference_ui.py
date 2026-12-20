@@ -18,7 +18,7 @@ from worldforge.app import MainWindow
 from worldforge.georeferencing import ControlPoint, fit_affine
 from worldforge.loader import ADM1_PATH, load_geojson
 from worldforge.map_export import render_map
-from worldforge.reference_ui import RegistrationDialog
+from legacy_maps import install_reference
 from worldforge.project import Editor, Project
 from worldforge.geography_ui import GeographyWorkspace
 
@@ -63,14 +63,14 @@ class ReferenceUITests(unittest.TestCase):
         self.temp.cleanup()
 
     def register(self):
-        layer = self.window.import_reference(self.path)
+        layer = install_reference(self.window, self.path)
         points = tuple(ControlPoint(x, y, 110+x*.05, 45-y*.05)
                        for x, y in ((0, 0), (200, 0), (0, 100), (200, 100)))
         layer = replace(layer, control_points=points, transform=fit_affine(points).coefficients)
         self.window.replace_reference(layer)
         return layer
 
-    def test_import_visibility_opacity_stack_remove_and_undo(self):
+    def test_legacy_visibility_opacity_stack_and_undo(self):
         layer = self.register()
         window = self.window
         item = window.map_view.references.items[layer.layer_id]
@@ -82,54 +82,9 @@ class ReferenceUITests(unittest.TestCase):
         self.assertFalse(item.isVisible())
         self.assertEqual(item.opacity(), .25)
         self.assertLess(item.zValue(), 10)
-        window.remove_reference()
-        self.assertFalse(window.map_view.references.items)
         window._apply_edit(window.editor.undo())
-        self.assertEqual(len(window.editor.project.reference_layers), 1)
+        self.assertEqual(window.editor.project.reference_layers, [layer])
         self.assertEqual(self.path.read_bytes(), self.original)
-
-    def test_control_point_dialog_apply_modify_delete_and_errors(self):
-        layer = self.window.import_reference(self.path)
-        dialog = RegistrationDialog(self.window, layer)
-        dialog.show()
-        for x, y in ((0, 0), (200, 0), (0, 100), (200, 100)):
-            dialog.add_point(x, y, 110+x*.05, 45-y*.05)
-        dialog.apply_registration()
-        self.assertIsNotNone(self.window.editor.project.reference_layers[0].transform)
-        self.assertIn('RMS', dialog.message.text())
-        dialog.table.item(0, 2).setText('111')
-        dialog.apply_registration()
-        self.assertEqual(self.window.editor.project.reference_layers[0].control_points[0].longitude, 111)
-        dialog.table.selectRow(3)
-        dialog.delete_points()
-        self.assertEqual(dialog.table.rowCount(), 3)
-        dialog.table.selectRow(2)
-        dialog.delete_points()
-        with patch('worldforge.reference_ui.QMessageBox.warning') as warning:
-            dialog.apply_registration()
-            warning.assert_called_once()
-        dialog.close()
-
-    def test_map_pick_does_not_paint_and_passive_layer_keeps_hit_testing(self):
-        layer = self.register()
-        view = self.window.map_view
-        cid = self.window.create_country('Test', '#123456')
-        self.window.country_panel.mode.setCurrentIndex(1)
-        view.fit_world()
-        view.scale(18, 18)
-        view.centerOn(116.4, -39.9)
-        self.app.processEvents()
-        position = view.mapFromScene(QPointF(116.4, -39.9))
-        dialog = RegistrationDialog(self.window, layer)
-        dialog.show()
-        dialog.table.selectRow(0)
-        dialog.arm_map_pick()
-        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=position)
-        self.assertFalse(self.window.editor.project.ownership)
-        self.assertAlmostEqual(float(dialog.table.item(0, 2).text()), 116.4, delta=.1)
-        dialog.close()
-        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=position)
-        self.assertEqual(self.window.editor.project.ownership[self.features[0].feature_id], cid)
 
     def test_save_reopen_missing_image_relink_and_save_as(self):
         layer = self.register()
@@ -192,16 +147,13 @@ class ReferenceUITests(unittest.TestCase):
             render_map(self.window.map_view, QRectF(100, -50, 30, 20), 600)
         self.assertNotIn(layer.layer_id, overlay.items)
 
-    def test_workspace_switch_preserves_references_and_closes_stale_dialog(self):
+    def test_workspace_switch_preserves_references(self):
         layer = self.register()
         editor = self.window.editor
         other = Editor(Project(), (f.feature_id for f in self.features))
         self.window.geographies['test-other'] = GeographyWorkspace(self.features, other, enabled=True)
         self.window.geography_selector.addItem('Test workspace', 'test-other')
-        self.window.edit_reference_dialog()
-        dialog = self.window.reference_dialog
         self.window.activate_geography('test-other')
-        self.assertFalse(dialog.isVisible())
         self.assertFalse(self.window.map_view.references.items)
         self.window.activate_geography('modern')
         self.assertIs(self.window.editor, editor)
@@ -226,16 +178,6 @@ class ReferenceUITests(unittest.TestCase):
         slider.setValue(60)
         self.assertEqual(self.window.editor.project.reference_layers[0].opacity, .6)
 
-    def test_escape_cancels_geographic_point_pick(self):
-        layer = self.register()
-        dialog = RegistrationDialog(self.window, layer)
-        dialog.show()
-        dialog.table.selectRow(0)
-        dialog.arm_map_pick()
-        QTest.keyClick(self.window.map_view, Qt.Key.Key_Escape)
-        self.assertIsNone(dialog.pick_row)
-        dialog.close()
-
     def test_historical_geography_schema4_keeps_scope_and_territory(self):
         self.window.activate_registered_dataset('histogis-1914-provinces')
         self.register()
@@ -252,45 +194,6 @@ class ReferenceUITests(unittest.TestCase):
         self.assertEqual(project.ownership[fid], country)
         self.assertEqual(len(project.reference_layers), 1)
 
-    def test_manual_transform_drag_keyboard_undo_save_and_reset(self):
-        layer = self.register()
-        view = self.window.map_view
-        view.fit_world()
-        view.scale(12,12)
-        view.centerOn(115,-42.5)
-        self.app.processEvents()
-        self.window.reference_move.setChecked(True)
-        start = view.mapFromScene(QPointF(115,-42.5))
-        history = self.window.editor.history_position
-        QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
-        QTest.mouseMove(view.viewport(), start+QPoint(30,20))
-        QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=start+QPoint(30,20))
-        updated = self.window.editor.project.reference_layers[0]
-        self.assertNotEqual(updated.adjustment, layer.adjustment)
-        self.assertEqual(updated.transform, layer.transform)
-        self.assertEqual(updated.control_points, layer.control_points)
-        self.assertEqual(self.window.editor.history_position, history+1)
-        self.assertFalse(self.window.editor.project.ownership)
-        QTest.keyClick(view, Qt.Key.Key_Right)
-        self.assertNotEqual(self.window.editor.project.reference_layers[0].adjustment, updated.adjustment)
-        self.window.nudge_reference(angle=.1, factor=1.01)
-        adjusted = self.window.editor.project.reference_layers[0]
-        self.assertTrue(self.window.save_project(self.root/'manual.json'))
-        self.assertTrue(self.window.open_project(self.root/'manual.json'))
-        self.assertEqual(self.window.editor.project.reference_layers[0], adjusted)
-        self.window.change_reference(adjustment=(0,0,0,1))
-        self.window._apply_edit(self.window.editor.undo())
-        self.assertEqual(self.window.editor.project.reference_layers[0], adjusted)
-
-    def test_empty_coordinates_give_row_and_field(self):
-        layer = self.window.import_reference(self.path)
-        dialog = RegistrationDialog(self.window, layer)
-        dialog.add_point(10,20)
-        with patch('worldforge.reference_ui.QMessageBox.warning') as warning:
-            dialog.apply_registration()
-            self.assertIn('第 1 行的经度为空', warning.call_args.args[2])
-        dialog.close()
-
     def test_manual_transform_maps_center_independently(self):
         from worldforge.reference_view import reference_transform
         layer = self.register()
@@ -299,25 +202,3 @@ class ReferenceUITests(unittest.TestCase):
         center = reference_transform(changed).map(QPointF(100,50))
         self.assertAlmostEqual(center.x(), base.x()+2)
         self.assertAlmostEqual(center.y(), base.y()+3)
-
-    def test_manual_drag_escape_rolls_back_and_exits(self):
-        layer = self.register()
-        view = self.window.map_view
-        view.fit_world()
-        view.scale(12,12)
-        view.centerOn(115,-42.5)
-        self.app.processEvents()
-        self.window.reference_move.setChecked(True)
-        start = view.mapFromScene(QPointF(115,-42.5))
-        before = self.window.editor.history_position
-        QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
-        QTest.mouseMove(view.viewport(), start+QPoint(20,20))
-        QTest.keyClick(view, Qt.Key.Key_Escape)
-        QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=start+QPoint(20,20))
-        self.assertFalse(self.window.reference_move.isChecked())
-        self.assertEqual(self.window.editor.project.reference_layers[0], layer)
-        self.assertEqual(self.window.editor.history_position, before)
-
-
-if __name__ == '__main__':
-    unittest.main()

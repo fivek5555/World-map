@@ -327,7 +327,6 @@ class BorderShade:
         return False
 
     def add_actions(self, menu):
-        menu.addSection('政治边界')
         action = menu.addAction('显示国界内缘阴影')
         self.action = action
         action.setCheckable(True)
@@ -485,4 +484,4 @@ def open_demo(window):
     view.lod.sync()
     view.political.update_labels()
     view.tile_engine.shade.action.setChecked(True)
-    window.statusBar().showMessage('欧洲视角 · 图层 → 显示国界内缘阴影 · 原始关闭 / 轻度 6% / 中度 12%')
+    window.statusBar().showMessage('欧洲视角 · 图层 → 政治边界 → 显示国界内缘阴影 · 原始关闭 / 轻度 6% / 中度 12%')

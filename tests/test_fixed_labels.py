@@ -36,13 +36,13 @@ class FixedGeoLabelTests(unittest.TestCase):
 
         self.set_fixed_mode()
         self.assertEqual(self.view.political.label_policy.mode, 'fixed')
-        self.assertTrue(self.window.label_mode_actions['fixed'].isChecked())
+        self.assertTrue(self.window.names_action.isChecked())
 
-        self.window.label_mode_actions['hidden'].trigger()
+        self.window.names_action.trigger()
         self.assertEqual(self.window.label_selector.currentData(), 'hidden')
         self.assertEqual(self.view.political.label_policy.mode, 'hidden')
 
-        self.window.label_mode_actions['fixed'].trigger()
+        self.window.names_action.trigger()
         self.assertEqual(self.window.label_selector.currentData(), 'fixed')
         self.assertEqual(self.view.political.label_policy.mode, 'fixed')
 

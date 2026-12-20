@@ -124,7 +124,7 @@ class BatchUITests(unittest.TestCase):
         self.tool('brush')
         position=self.window.editor.history_position
         QTest.mousePress(self.view.viewport(),Qt.MouseButton.LeftButton,pos=self.point(1))
-        self.window.country_panel.summary.setFocus()
+        self.window.country_panel.active.setFocus()
         self.app.processEvents()
         self.assertFalse(self.window.editor.stroke_active)
         self.assertFalse(self.window.editor.project.ownership)

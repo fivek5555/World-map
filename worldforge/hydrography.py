@@ -28,7 +28,6 @@ class Hydrography:
         return None
 
     def add_actions(self, menu):
-        menu.addSection('自然地理')
         for key, title in (('rivers','显示河流'), ('lakes','显示湖泊')):
             action = menu.addAction(title)
             action.setCheckable(True)

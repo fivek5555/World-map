@@ -112,7 +112,8 @@ class LODUITests(unittest.TestCase):
             image = QImage(100,100,QImage.Format.Format_RGB32)
             image.fill(QColor('red'))
             image.save(str(path))
-            layer = self.window.import_reference(path)
+            from legacy_maps import install_reference
+            layer = install_reference(self.window, path)
             points = (ControlPoint(0,0,0,8),ControlPoint(100,0,8,8),ControlPoint(0,100,0,0))
             layer = replace(layer,control_points=points,transform=fit_affine(points).coefficients,adjustment=(.1,.2,.1,1.01),opacity=.4)
             self.window.replace_reference(layer)

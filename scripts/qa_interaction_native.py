@@ -76,7 +76,11 @@ assert model.custom_features is initial_features and model.ownership==initial_ow
 aggregation=dict(v.lod.aggregation.metrics)
 # Passive reference, with a genuine fitted affine transform plus manual adjustment.
 image_path=args.output/'reference-fixture.png';image=QImage(100,60,QImage.Format.Format_RGB32);image.fill(QColor('#749ab9'));assert image.save(str(image_path))
-layer=w.import_reference(image_path)
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tests'))
+from legacy_maps import install_reference
+layer=install_reference(w, image_path)
 points=tuple(ControlPoint(x,y,9+x*.05,54-y*.05) for x,y in ((0,0),(100,0),(0,60),(100,60)))
 layer=replace(layer,control_points=points,transform=fit_affine(points).coefficients,opacity=.25,adjustment=(.2,.1,2,1.05));w.replace_reference(layer)
 reference_matrix=v.references.items[layer.layer_id].transform()

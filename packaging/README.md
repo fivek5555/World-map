@@ -1,6 +1,6 @@
 # Windows x64 复建指南
 
-基线为 v0.14.2 的 `f322a164687c0bf20a1741e08a8fdfdfa8ce0938`，正式标签 `v1.0.0`，发行分支 `codex/worldforge-v100-release`。从包含本次发行改动的工程根目录启动 PowerShell。此处步骤仅供维护者使用。
+本次试用版基线为 v1.0.0 的 2da8de63e7c173fbe46852ae514a3d33dee31dd3，分支 codex/worldforge-v101-interface-cleanup。在工程根目录启动 PowerShell。
 
 ## 本机离线构建
 
@@ -8,10 +8,10 @@
 
 ```powershell
 .\packaging\build.ps1 -Offline -PrepareOnly
-.\packaging\build.ps1 -Offline
+.\packaging\build.ps1 -Offline -TrialOnly
 ```
 
-第一条为可选预检。第二条独立执行完整构建，生成 `work\build-时间戳` 和 `release\时间戳`，不会覆盖已经验收的包。当前交付文件直接位于 release 根目录，首次组装时按相同的 spec、stage、distribute 阶段分别执行。已单独用 -Offline -PrepareOnly 复核新建环境。固定输入与流程，输出压缩时间戳等元数据可能不同，各次分别生成校验清单。
+第一条可选。第二条在独立构建环境中组装 Windows 试用程序，输出位于 release\时间戳\WorldForge。保留 -TrialOnly 参数以跳过安装包及发行包生成。本次交付提供可直接启动的目录和本地试用 ZIP，正式发布前需再次确认授权和签名状态。
 
 ## 新目录准备
 
@@ -38,7 +38,7 @@
 在本机使用项目副本，输出参数必须指向尚不存在的目录。从工程根目录运行，按实际构建位置替换 exe 路径。
 
 ```powershell
-$exe = (Resolve-Path '.\release\WorldForge\WorldForge.exe').Path
+$exe = (Resolve-Path '.\release\时间戳\WorldForge\WorldForge.exe').Path
 $project = (Resolve-Path '.\assets\Westland.worldforge.json').Path
 $out = Join-Path $PWD ('work\check-' + [guid]::NewGuid().ToString('N'))
 $proc = Start-Process -FilePath $exe -WindowStyle Hidden -ArgumentList "--smoke-test --verify-project `"$project`" --verify-output `"$out`"" -Wait -PassThru

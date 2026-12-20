@@ -122,7 +122,6 @@ class CityDock(QDockWidget):
 
     def activate_tool(self):
         self.host._close_freehand()
-        self.host.reference_move.setChecked(False)
         mode = self.host.country_panel.mode
         if mode.currentData()=='city' and self.view.tool!='city':
             self.view.set_tool('city')

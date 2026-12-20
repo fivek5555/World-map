@@ -5,18 +5,18 @@ from pathlib import Path
 
 def setup_compact_ui(w):
     advanced=w.menuBar().addMenu('高级工具')
-    for action in list(w.menuBar().actions()):
-        if action.text() in ('参考图层','历史边界提取','批量历史提取','地理图层显示'):
-            w.menuBar().removeAction(action);advanced.addMenu(action.menu())
-    w.reference_dock.hide()
+    w.geography_dock.setWindowTitle('历史 GIS 数据管理')
     advanced.addAction(w.geography_dock.toggleViewAction())
+    advanced.addAction('地理覆盖诊断…', w._coverage_dialog)
+    advanced.addAction(w.rename_feature)
+    advanced.addSeparator()
     w.country_panel.raise_()
-    relocate=QAction('重新定位 schema 7 基础数据…',w)
+    relocate=QAction('重新定位基础数据…',w)
     advanced.addAction(relocate)
     def relink():
         from .relocation import relocate_project
         from .project import Editor
-        project_path,_=QFileDialog.getOpenFileName(w,'选择原 schema 7 存档或双状态容器（不改写）','','JSON (*.json)')
+        project_path,_=QFileDialog.getOpenFileName(w,'选择原手绘项目或旧工作区（只读）','','JSON (*.json)')
         if not project_path:return
         source,_=QFileDialog.getOpenFileName(w,'选择基础数据（必须完整指纹匹配）','','GeoJSON (*.geojson *.json)')
         if not source:return
@@ -38,5 +38,10 @@ def setup_compact_ui(w):
             w.statusBar().showMessage('来源已验证并在内存重新关联；原存档未修改，请另存为新文件。')
         except (ValueError,OSError,KeyError,TypeError,AttributeError) as exc:QMessageBox.warning(w,'无法关联数据源',str(exc))
     relocate.triggered.connect(relink)
+    advanced.addAction(w.reference_dock.toggleViewAction())
+    advanced.addSeparator()
+    base = advanced.addMenu('基础地图图层')
+    for action in (*w.layer_actions.values(), *w.context_actions.values()):
+        base.addAction(action)
     from .interface import arrange
-    arrange(w, advanced)
+    arrange(w)

@@ -73,11 +73,11 @@ class ReferenceOverlay:
                         # Export must still verify file contents; identical bytes
                         # can reuse the decoded pixmap without a second raster copy.
                         if reference_digest(layer.image_path) != layer.image_sha256:
-                            raise ValueError('图片内容已改变；请重新定位或重新配准')
+                            raise ValueError('图片内容已改变；请重新定位原图')
                     else:
                         image, digest = read_reference_image(layer.image_path)
                         if digest != layer.image_sha256 or (image.width(), image.height()) != (layer.width, layer.height):
-                            raise ValueError('图片内容或尺寸已改变；请重新定位或重新配准')
+                            raise ValueError('图片内容或尺寸已改变；请重新定位原图')
                         item = QGraphicsPixmapItem(QPixmap.fromImage(image))
                         item.setData(1, 'REFERENCE')
                         item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
@@ -86,13 +86,13 @@ class ReferenceOverlay:
                         item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
                         self.view.scene().addItem(item)
                         self.items[key] = item
-                    self.status[key] = '已配准' if layer.transform else '待配准（尚未叠加）'
+                    self.status[key] = '已配准' if layer.transform else '旧档无配准信息，无法叠加'
                 except (ValueError, OSError) as exc:
                     if key in self.items:
                         self.view.scene().removeItem(self.items.pop(key))
                     self.status[key] = f'图片缺失或不可用：{exc}'
             elif key in self.items:
-                self.status[key] = '已配准' if layer.transform else '待配准（尚未叠加）'
+                self.status[key] = '已配准' if layer.transform else '旧档无配准信息，无法叠加'
             item = self.items.get(key)
             if item is not None:
                 item.setOpacity(layer.opacity)

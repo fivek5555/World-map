@@ -20,7 +20,7 @@ from PySide6.QtTest import QTest
 from worldforge.loader import GeoJSONSource,ADM1_PATH
 from worldforge.project import Editor,Project,DatasetRef
 from worldforge.georeferencing import fit_affine
-from worldforge.extraction_ui import effective_coefficients
+from legacy_maps import effective_coefficients
 from test_historical_selection import HistoricalSelectionTests
 from test_historical_lod import HistoricalLODTests
 

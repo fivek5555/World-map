@@ -23,7 +23,7 @@ def apply_view(v,d):
     theme = Theme(**{k:tuple(x) if type(x) is list else x for k,x in d['theme'].items()})
     if v.display_mode!=d['mode']:
         v.set_display_mode(d['mode'])
-    apply_theme(v,theme)
+    apply_theme(v,theme,night_mode=d['night'])
     for k in ('rivers','lakes'):
         v.hydro.actions[k].setChecked(d[k])
     v.political.set_label_mode(d['names'])
@@ -56,12 +56,11 @@ def restore(host,data,*,commit=False):
             apply_view(v,data)
             for k,action in v.city_actions.items():
                 action.setChecked(data['cities' if k=='names' else k])
-            v.night_action.setChecked(data['night'])
             for box,key in [(host.label_selector,'names'),(host.display_selector,'mode')]:
                 if key=='names' and box.currentData()!=data[key]:
                     with QSignalBlocker(box):
                         box.setCurrentIndex(box.findData(data[key]))
-                    host.label_mode_actions[data[key]].setChecked(True)
+                    host.names_action.setChecked(data[key] != 'hidden')
                 else:
                     box.setCurrentIndex(box.findData(data[key]))
             for act in v.theme_group.actions():

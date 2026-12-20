@@ -4,8 +4,8 @@
 !include "LogicLib.nsh"
 !define APP "WorldForge"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\WorldForge"
-Name "WorldForge v1.0.0"
-OutFile "${OUT}\WorldForge-v1.0.0-Windows-x64-Setup.exe"
+Name "WorldForge v1.0.1"
+OutFile "${OUT}\WorldForge-v1.0.1-Windows-x64-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\WorldForge"
 InstallDirRegKey HKCU "${UNKEY}" "InstallLocation"
 RequestExecutionLevel user
@@ -13,17 +13,17 @@ SetCompressor zlib
 SetCompress auto
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-VIProductVersion "1.0.0.0"
+VIProductVersion "1.0.1.0"
 VIAddVersionKey "ProductName" "WorldForge"
 VIAddVersionKey "CompanyName" "Anno"
-VIAddVersionKey "ProductVersion" "1.0.0"
-VIAddVersionKey "FileVersion" "1.0.0"
-VIAddVersionKey "FileDescription" "WorldForge v1.0.0 安装程序"
+VIAddVersionKey "ProductVersion" "1.0.1"
+VIAddVersionKey "FileVersion" "1.0.1"
+VIAddVersionKey "FileDescription" "WorldForge v1.0.1 安装程序"
 VIAddVersionKey "LegalCopyright" "Anno"
 !define MUI_ICON "..\assets\WorldForge.ico"
 !define MUI_UNICON "..\assets\WorldForge.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "欢迎安装 WorldForge v1.0.0"
+!define MUI_WELCOMEPAGE_TITLE "欢迎安装 WorldForge v1.0.1"
 !define MUI_WELCOMEPAGE_TEXT "为当前用户安装架空历史地图创作工具，包含离线世界底图及自然地理数据。$\r$\n$\r$\n请先保存作品并退出正在运行的 WorldForge。请选择独立的应用目录，项目和图片请保存在文档目录。"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\WorldForge.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "启动 WorldForge"
@@ -46,7 +46,7 @@ Function .onInit
   SetShellVarContext current
 FunctionEnd
 
-Section "WorldForge v1.0.0 和离线地图（必选）" Core
+Section "WorldForge v1.0.1 和离线地图（必选）" Core
   SectionIn RO
   ReadRegStr $0 HKCU "${UNKEY}" "InstallLocation"
   StrCmp $0 "" fresh
@@ -68,8 +68,8 @@ install:
   CreateShortcut "$SMPROGRAMS\WorldForge\WorldForge.lnk" "$INSTDIR\WorldForge.exe"
   CreateShortcut "$SMPROGRAMS\WorldForge\中文使用手册.lnk" "$INSTDIR\_internal\docs\manual.html"
   CreateShortcut "$SMPROGRAMS\WorldForge\卸载 WorldForge.lnk" "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKCU "${UNKEY}" "DisplayName" "WorldForge v1.0.0"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "${UNKEY}" "DisplayName" "WorldForge v1.0.1"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "1.0.1"
   WriteRegStr HKCU "${UNKEY}" "Publisher" "Anno"
   WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\WorldForge.exe"

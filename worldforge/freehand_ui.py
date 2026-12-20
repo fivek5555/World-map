@@ -1,6 +1,6 @@
 from math import hypot
 from PySide6.QtCore import QEvent,Qt,QPointF
-from PySide6.QtGui import QAction,QColor,QPen,QPainterPath
+from PySide6.QtGui import QColor,QPen,QPainterPath
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QLabel,QPushButton,QGraphicsPathItem,QMessageBox,QProgressDialog
 from .freehand import editable_copy,plan_cut,commit_cut
 from .project import Editor
@@ -152,16 +152,10 @@ class FreehandMixin(UnifiedMixin):
 
     def _setup_freehand(self):
         self.workspace_worker=None;self.workspace_progress=None;self._retiring_workspace_workers=[]
-        self.freehand_dialog=None;bar=self.addToolBar('自由边界')
-        a=QAction('手绘切割',self);a.triggered.connect(self.open_freehand);bar.addAction(a)
-        self.reference_move.toggled.connect(lambda enabled:self._close_freehand() if enabled else None)
+        self.freehand_dialog=None
         self.layer_actions['ADM1'].toggled.connect(lambda visible:self._close_freehand() if not visible else None)
     def _close_freehand(self):
         if getattr(self,'freehand_dialog',None):self.freehand_dialog.close()
-    def open_extraction_dialog(self):
-        self._close_freehand();return super().open_extraction_dialog()
-    def open_batch_dialog(self):
-        self._close_freehand();return super().open_batch_dialog()
     def _close_progress_dialog(self, progress):
         if progress is None:return
         slot=getattr(progress,'_cancel_slot',None)
@@ -180,8 +174,6 @@ class FreehandMixin(UnifiedMixin):
                 self._retiring_workspace_workers.append(self.workspace_worker)
             self._close_progress_dialog(self.workspace_progress)
             self.workspace_worker=None;self.workspace_progress=None
-        if self._batch_workers:
-            QMessageBox.warning(self,'请稍候','请先完成或取消批量提取任务');return
         if not self._is_editor_ready() or self.active_geography!='modern':
             QMessageBox.warning(self,'无法建立工作区','请先加载并选择完整现代地图');return
         source=getattr(self.worker,'source',None)
@@ -290,11 +282,9 @@ class FreehandMixin(UnifiedMixin):
             if not self._is_editor_ready():raise ValueError('请等待地图加载')
             if prepared is None and self.editor.project.custom_features is None:
                 return self.start_workspace_loading(unified=True)
-            if self._batch_workers:raise ValueError('请先完成或取消提取任务')
-            for name in ('freehand_dialog','batch_dialog','extraction_dialog','reference_dialog'):
-                d=getattr(self,name,None)
-                if d:d.close()
-            self.reference_move.setChecked(False);self.map_view.finish_stroke();self.freehand_dialog=FreehandDialog(self,prepared);self.freehand_dialog.show()
+            self._close_freehand()
+            self.map_view.finish_stroke()
+            self.freehand_dialog=FreehandDialog(self,prepared);self.freehand_dialog.show()
             self.tool_actions['cut'].setChecked(True)
             return self.freehand_dialog
         except ValueError as e:QMessageBox.warning(self,'无法绘制',str(e))

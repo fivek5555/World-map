@@ -30,7 +30,7 @@ class ExportDialog(QDialog):
         resolution(layout,self.spec.width,update)
         self.info = QLabel()
         layout.addRow(self.info)
-        note=QLabel('长边固定，短边按地图比例计算。\n不包含工具栏、侧栏、状态栏和选中高亮。\n阵营地图按当前显示设置导出阵营色、边界和名称。\n海洋深浅与地形阴影沿用当前开关和强度。\n河流与湖泊按导出范围和图层开关显示。\n城市仅导出可见层级的首都和重要城市，遵循图层开关。')
+        note=QLabel('按地图比例导出当前图层，不含编辑标记。')
         note.setWordWrap(True)
         layout.addRow(note)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
@@ -42,9 +42,6 @@ class ExportDialog(QDialog):
 
 class VisualizationMixin:
     def _setup_visualization(self):
-        toolbar=self.addToolBar('地图显示')
-        toolbar.setMovable(False)
-
         self.display_selector=QComboBox()
         self.display_selector.addItem('自动地图显示','automatic')
         self.display_selector.addItem('行政区地图','administrative')
@@ -54,26 +51,17 @@ class VisualizationMixin:
         self.display_selector.currentIndexChanged.connect(self._display_changed)
         self.map_view.display_error.connect(self._display_error)
         self.map_view.display_mode_changed.connect(self._sync_display_selector)
-        toolbar.addWidget(QLabel('国名：'))
-        self.label_selector=QComboBox()
-        self.label_selector.addItem('自动显示','automatic')
-        self.label_selector.addItem('始终显示','always')
-        self.label_selector.addItem('固定在地图 (HOI4)','fixed')
-        self.label_selector.addItem('隐藏国名','hidden')
-        self.label_selector.setToolTip('自动/始终按视口重排；固定在地图 (HOI4) 将国名焊死在领土地理坐标上随地图平移缩放。')
-        self.label_selector.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        toolbar.addWidget(self.label_selector)
+        # Persist all legacy modes; only the visibility switch is exposed.
+        self.label_selector=QComboBox(self)
+        self.label_selector.hide()
+        for mode in ('fixed','hidden','automatic','always'):
+            self.label_selector.addItem(mode,mode)
         self.label_selector.currentIndexChanged.connect(self._label_mode_changed)
-        menu=self.menuBar().addMenu('导出')
-        self.export_action=QAction('导出地图 PNG…',self)
-        self.export_action.triggered.connect(self._export_dialog)
-        menu.addAction(self.export_action)
-        from .atlas_ui import open_layout
-        menu.addSeparator()
         from .work_manager import manage
-        self.works_action = menu.addAction('地图作品…',lambda:manage(self))
-        menu.addAction('地图作品排版…',lambda:open_layout(self))
-        menu.addAction('导出地图作品 PNG…',lambda:open_layout(self,direct=True))
+        self.export_action = QAction('导出地图 PNG…', self)
+        self.export_action.triggered.connect(self._export_dialog)
+        self.works_action = QAction('地图作品…', self)
+        self.works_action.triggered.connect(lambda: manage(self))
 
     def _display_changed(self):
         self.map_view.set_display_mode(self.display_selector.currentData())

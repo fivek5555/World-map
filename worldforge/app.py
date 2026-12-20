@@ -18,8 +18,7 @@ from .project import DatasetRef, Editor, Project, TerritoryStyle
 from .registered_geography_ui import RegisteredGeographyMixin
 from .reference_ui import ReferenceMixin
 from .region_ui import RegionMixin
-from .extraction_ui import ExtractionMixin
-from .batch_ui import BatchMixin
+from .embedded_ui import EmbeddedGeographyMixin
 from .freehand_ui import FreehandMixin
 
 
@@ -49,7 +48,7 @@ class LoadWorker(QThread):
             self.failed.emit(str(exc))
 
 
-class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, ReferenceMixin, RegisteredGeographyMixin, EditingMixin, QMainWindow):
+class MainWindow(FreehandMixin, EmbeddedGeographyMixin, RegionMixin, ReferenceMixin, RegisteredGeographyMixin, EditingMixin, QMainWindow):
     def __init__(self, source: FeatureSource, adm1_source: FeatureSource | None = None, *, historical_registry=None):
         super().__init__()
         features = source.load()
@@ -57,34 +56,34 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
         self.resize(1280, 760)
         self.map_view = MapView(features, parent=self)
         self.setCentralWidget(self.map_view)
+        self.map_view.political.set_label_mode("fixed")
         self.worker = None
         self._closing = False
         self.adm1_error = None
         self._started = perf_counter()
-        self._adm1_message = "ADM1 未加载"
+        self._adm1_message = "正在准备地图"
         self.adm1_count = 0
         self._protected_paths = {DATA_PATH.resolve(), ADM1_PATH.resolve()}
         for data_source in (source, adm1_source):
             if getattr(data_source, "path", None) is not None:
                 self._protected_paths.add(Path(data_source.path).resolve())
-        toolbar = self.addToolBar("Map")
-        toolbar.setMovable(False)
-        reset = QAction("全图 / Home", self)
+        reset = QAction("显示全图", self)
         reset.setShortcut(QKeySequence("Home"))
         reset.triggered.connect(self.map_view.fit_world)
-        toolbar.addAction(reset)
+        self.addAction(reset)
+        self.fit_action = reset
         self.layer_actions = {}
         for layer_id in ("ADM0", "ADM1"):
-            action = QAction(layer_id, self)
+            action = QAction('世界底图' if layer_id == 'ADM0' else '当前编辑地块', self)
             action.setCheckable(True)
             action.setChecked(True)
             action.toggled.connect(lambda visible, key=layer_id: self.map_view.set_layer_visible(key, visible))
-            toolbar.addAction(action)
             self.layer_actions[layer_id] = action
-        clear = QAction("取消选择 / Esc", self)
+        clear = QAction("取消选择", self)
         clear.setShortcut(QKeySequence("Esc"))
         clear.triggered.connect(self.map_view.cancel_selection)
-        toolbar.addAction(clear)
+        self.addAction(clear)
+        self.clear_selection_action = clear
         self.map_view.selection_changed.connect(self._selection_changed)
         self.map_view.layer_progress.connect(self._progress)
         self.map_view.layer_loaded.connect(self._layer_ready)
@@ -92,20 +91,23 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
         self._setup_geography(historical_registry)
         self._setup_references()
         self._setup_regions()
-        self._setup_extraction()
-        self._setup_batch()
+        self._setup_embedded_geography()
         self._setup_freehand()
         from .compact_ui import setup_compact_ui
         setup_compact_ui(self)
         self._selection_changed(None)
         if adm1_source is not None:
-            self._adm1_message = "ADM1 正在后台读取…"
+            self._adm1_message = "正在加载行政区…"
             self._selection_changed(None)
             self.worker = LoadWorker(adm1_source, self)
             self.worker.loaded.connect(self._data_ready)
             self.worker.failed.connect(self._load_failed)
             self.worker.finished.connect(self._worker_finished)
             self.worker.start()
+
+    def createPopupMenu(self):
+        # Panel visibility already has a dedicated entry for each dock.
+        return None
 
     def _data_ready(self, features):
         if self._closing:
@@ -122,7 +124,7 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
         self._selection_changed(None)
 
     def _layer_ready(self, layer_id):
-        self._adm1_message = f"{layer_id} {self.adm1_count} 个行政区 · {perf_counter() - self._started:.2f}s"
+        self._adm1_message = f"已加载 {self.adm1_count:,} 个地块"
         self._selection_changed(None)
         self._refresh_editor_ui()
         self.map_view.sync_politics()
@@ -149,16 +151,12 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
             owner = self.editor.project.countries.get(owner_id)
             message += f" | 架空归属：{owner.name if owner else '未分配'}"
         else:
-            message = f"{self._adm1_message} | 单击选中 · 拖动平移 · 滚轮缩放 · Home 全图 · Esc 取消"
+            message = f"{self._adm1_message} | 中键平移 · 滚轮缩放 · Home 全图 · Esc 取消"
         self.statusBar().showMessage(message)
 
     def _worker_finished(self):
         if self._closing:
             QTimer.singleShot(0, self.close)
-
-    def _retry_batch_close(self):
-        self._batch_close_pending=False
-        self.close()
 
     def closeEvent(self, event):
         progress = getattr(self,"_active_export",None)
@@ -166,16 +164,6 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
             progress.reject()
             event.ignore()
             return
-        workers=[w for w in getattr(self,'_batch_workers',()) if w.isRunning()]
-        if workers:
-            for worker in workers: worker.cancelled.set()
-            self.statusBar().showMessage('正在取消批量识别，安全结束后关闭…')
-            if not getattr(self,'_batch_close_pending',False):
-                self._batch_close_pending=True
-                QTimer.singleShot(50,self._retry_batch_close)
-            event.ignore()
-            return
-        if getattr(self,'batch_dialog',None): self.batch_dialog.close()
         self.map_view.cancel_stroke()
         self.map_view.pan_cache.end()
         self.map_view._end_render_interaction()
@@ -201,10 +189,6 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
             event.ignore()
             self.hide()
         else:
-            if self.extraction_dialog:
-                self.extraction_dialog.close()
-            if self.reference_dialog:
-                self.reference_dialog.close()
             if self.worker is not None and not self.worker.isRunning() and not getattr(self, '_worker_disconnected', False):
                 self._worker_disconnected = True
                 for sig, slot in ((self.worker.loaded, self._data_ready),

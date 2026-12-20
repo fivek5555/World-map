@@ -98,11 +98,9 @@ layer = replace(layer, image_path=str(args.reference_image.resolve()), name='历
 window._apply_edit(window.editor.set_reference_layers((layer,)))
 window.reference_list.setCurrentRow(0)
 assert view.references.items[layer.layer_id].isVisible()
-window.reference_move.setChecked(True)
-original_adjustment = window.selected_reference().adjustment
-QTest.keyClick(view.viewport(), Qt.Key.Key_Right)
-assert window.selected_reference().adjustment != original_adjustment
-window.reference_move.setChecked(False)
+window.change_reference(opacity=.5)
+assert window.selected_reference().opacity == .5
+window.change_reference(opacity=.35)
 assert window.grab().save(str(args.output_dir / 'reference-overlay.png'))
 
 with tempfile.TemporaryDirectory(prefix='worldforge-gui-qa-') as temporary:

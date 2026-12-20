@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QImageReader, QPainter, QPixmap
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
-                               QLabel, QMessageBox, QPushButton, QVBoxLayout)
+                               QLabel, QMessageBox, QPushButton, QVBoxLayout, QLineEdit, QColorDialog)
 
 from .emblem import MAX_SIDE, from_png
 
@@ -105,17 +105,51 @@ def symbol_icon(color, art, dpi):
     return _icons[key]
 
 
-def edit_emblem(host, key, faction=False):
-    if not key or not host._is_editor_ready():
+def edit_identity(host, key=None, *, faction=False):
+    """Edit a local draft. Only a successful Apply touches the project."""
+    if not host._is_editor_ready():
         return
+    from .interface import PALETTE, suggested_color
     host.map_view.finish_stroke()
-    p = host.editor.project
-    entity = (p.factions if faction else p.countries)[key]
-    art = entity.emblem
+    editor = host.editor
+    p = editor.project
+    entity = (p.factions if faction else p.countries).get(key)
+    if key is not None and entity is None:
+        return
+    kind = '阵营' if faction else '国家'
     label = '阵营徽章' if faction else '国旗'
+    art = entity.emblem if entity else None
+    color = entity.color if entity else (PALETTE[len(p.factions) % len(PALETTE)]
+                                         if faction else suggested_color(host))
     dlg = QDialog(host)
-    dlg.setWindowTitle(f'{entity.name} · 编辑{label}')
+    dlg.setWindowTitle(('编辑' if entity else '创建') + kind)
     form = QVBoxLayout(dlg)
+    form.setContentsMargins(18, 16, 18, 16)
+    form.setSpacing(10)
+    form.addWidget(QLabel(kind + '名称'))
+    line = QHBoxLayout()
+    name = QLineEdit(entity.name if entity else '')
+    name.setPlaceholderText('请输入' + kind + '名称')
+    name.setMaxLength(80)
+    name.selectAll()
+    swatch = QPushButton()
+    swatch.setMinimumWidth(118)
+    swatch.setToolTip('选择' + kind + '颜色')
+    def update_swatch():
+        contrast = '#142131' if QColor(color).lightness() > 145 else 'white'
+        swatch.setText('颜色  ' + color.upper())
+        swatch.setStyleSheet(f'background:{color};color:{contrast};border:1px solid #71808e')
+    def recolor():
+        nonlocal color
+        chosen = QColorDialog.getColor(QColor(color), dlg, kind + '颜色')
+        if chosen.isValid():
+            color = chosen.name().upper()
+            update_swatch()
+    update_swatch()
+    swatch.clicked.connect(recolor)
+    line.addWidget(name, 1)
+    line.addWidget(swatch)
+    form.addLayout(line)
     preview = QLabel()
     preview.setAlignment(Qt.AlignCenter)
     preview.setMinimumSize(360,200)
@@ -161,12 +195,32 @@ def edit_emblem(host, key, faction=False):
     buttons.button(QDialogButtonBox.Ok).setText('应用')
     buttons.button(QDialogButtonBox.Cancel).setText('取消')
     form.addWidget(buttons)
-    buttons.accepted.connect(dlg.accept)
+    def submit():
+        nonlocal key
+        if host.editor is not editor:
+            dlg.reject()
+            return
+        try:
+            if entity is None:
+                create = editor.create_faction if faction else editor.create_country
+                key, event = create(name.text(), color, emblem=art)
+            else:
+                event = editor.update_identity(key, faction=faction, name=name.text(),
+                                               color=color, emblem=art)
+        except ValueError as exc:
+            QMessageBox.warning(dlg, '无法保存' + kind, str(exc))
+            return
+        if not faction and entity is None:
+            host.country_panel.search.clear()
+        host._apply_edit(event)
+        dlg.accept()
+    for button in (swatch, choose, remove):
+        button.setAutoDefault(False)
+    buttons.button(QDialogButtonBox.Ok).setDefault(True)
+    buttons.accepted.connect(submit)
     buttons.rejected.connect(dlg.reject)
     show()
-    if dlg.exec() == QDialog.Accepted and art != entity.emblem:
-        try:
-            host._apply_edit(host.editor.set_emblem(key,art,faction=faction))
-        except ValueError as exc:
-            QMessageBox.warning(host,'无法更新'+label,str(exc))
+    name.setFocus()
+    accepted = dlg.exec() == QDialog.Accepted
     dlg.deleteLater()
+    return key if accepted else None
