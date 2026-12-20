@@ -1,6 +1,6 @@
 # WorldForge v1.0.1　界面精简与体验优化
 
-从 v1.0.0 正式标签独立开发，2026-12-20 经 Anno 实际试用确认并批准本地归档。双击本机 `release/Trial/WorldForge/WorldForge.exe`，或使用根目录 `start_worldforge.cmd` 从独立 .venv 启动。已验收的试用程序无需安装，保留同级 _internal。可打开 [本地前后对照](release/对照/index.html) 比较同一欧洲视角。
+从 v1.0.0 正式标签独立开发，2026-12-20 经 Anno 实际试用确认并批准本地归档。同日海岸线修正版经用户验收，作为 `v1.0.1-coastfix` 本地开发基线。双击本机 `release/CoastFix/WorldForge/WorldForge.exe`，或使用根目录 `start_worldforge.cmd` 从独立 .venv 启动。已验收的独立程序无需安装，保留同级 _internal。可打开 [本地前后对照](release/对照/index.html) 比较原界面精简效果。
 
 - **编辑**　右侧双击国家或阵营，将名称、颜色与图片一起修改。批量领土操作仍在国家面板。地区面板内切换编辑单位。
 - **图层**　按地图主题、自然地理、政治边界和地图标注分组。日常使用自动细节层级，基础地图设置和旧档参考图片在高级工具。
@@ -9,7 +9,7 @@
 
 [功能、兼容与核验记录](docs/RELEASE_v1.0.1.md) · [快速开始](docs/quick.html) · [中文手册](docs/manual.html) · [试用构建](packaging/README.md)
 
-v1.0.1 已形成本地稳定基线，沿用已验收的便携试用包，正式安装包及远程发行留待后续。下方为已归档的历史版本。
+v1.0.1 及海岸线修正版均已本地归档，正式安装包及远程发行留待后续。下方为已归档的历史版本。
 
 ## WorldForge v1.0.0
 

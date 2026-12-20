@@ -2,6 +2,12 @@
 
 Windows x64 版本，基于 v1.0.0 正式标签（2da8de63e7c173fbe46852ae514a3d33dee31dd3）。分支为 `codex/worldforge-v101-interface-cleanup`。2026-12-20 Anno 亲自试用确认效果良好并批准本地归档，标签为 `v1.0.1`。本次保留已验收的便携试用包，正式安装包及远程发行留待后续。
 
+## 海岸线修正版
+
+2026-12-20 经 Anno 试用批准归档至本地标签 `v1.0.1-coastfix`。有 ADM1 数据源时，「高级工具 → 基础地图图层 → 世界底图」默认关闭，初始化期间保留低精度地图作为加载预览，行政区就绪后使用高精度 ADM1 海岸线。ADM1 加载失败时恢复备用底图。手动图层开关仍可使用。定向检查确认 4,596 个地块就绪后 ADM0 已关闭、海岸来源为 ADM1，并验证手动开关与重新打包的独立程序启动。实际地图观感由用户确认。
+
+最新版独立程序位于 `release/CoastFix/WorldForge/WorldForge.exe`，原 `v1.0.1` 试用包保留。应用内部版本仍为 1.0.1，后续开发以 `v1.0.1-coastfix` 为准。
+
 ## 启动与资料
 
 双击本机 `release\Trial\WorldForge\WorldForge.exe`，也可将同目录上一级的 Trial.zip 试用压缩包完整解压，再打开其中的 WorldForge 文件夹。主程序需要同级的 _internal。无须安装或联网。程序未签名，不覆盖 v1.0.0，设置、日志和运行缓存使用独立的 `%LOCALAPPDATA%\WorldForge\Trial-1.0.1`。源码启动用根目录的 start_worldforge.cmd。

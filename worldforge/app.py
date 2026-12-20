@@ -63,6 +63,7 @@ class MainWindow(FreehandMixin, EmbeddedGeographyMixin, RegionMixin, ReferenceMi
         self._started = perf_counter()
         self._adm1_message = "正在准备地图"
         self.adm1_count = 0
+        self._initial_adm1_loading = adm1_source is not None
         self._protected_paths = {DATA_PATH.resolve(), ADM1_PATH.resolve()}
         for data_source in (source, adm1_source):
             if getattr(data_source, "path", None) is not None:
@@ -76,7 +77,7 @@ class MainWindow(FreehandMixin, EmbeddedGeographyMixin, RegionMixin, ReferenceMi
         for layer_id in ("ADM0", "ADM1"):
             action = QAction('世界底图' if layer_id == 'ADM0' else '当前编辑地块', self)
             action.setCheckable(True)
-            action.setChecked(True)
+            action.setChecked(layer_id == "ADM1" or adm1_source is None)
             action.toggled.connect(lambda visible, key=layer_id: self.map_view.set_layer_visible(key, visible))
             self.layer_actions[layer_id] = action
         clear = QAction("取消选择", self)
@@ -124,15 +125,22 @@ class MainWindow(FreehandMixin, EmbeddedGeographyMixin, RegionMixin, ReferenceMi
         self._selection_changed(None)
 
     def _layer_ready(self, layer_id):
+        if layer_id == "ADM1" and self._initial_adm1_loading:
+            self._initial_adm1_loading = False
+            # Keep the coarse preview during startup, then use the detailed
+            # editing layer for coastlines unless the user enabled ADM0.
+            self.map_view.set_layer_visible("ADM0", self.layer_actions["ADM0"].isChecked())
         self._adm1_message = f"已加载 {self.adm1_count:,} 个地块"
         self._selection_changed(None)
         self._refresh_editor_ui()
         self.map_view.sync_politics()
 
     def _load_failed(self, message):
+        self._initial_adm1_loading = False
         self.adm1_error = message
         self._adm1_message = "ADM1 加载失败。"+runtime.FIX
         self.layer_actions["ADM1"].setChecked(False)
+        self.layer_actions["ADM0"].setChecked(True)
         self._selection_changed(None)
         print(f"ADM1 load failed: {message}", file=sys.stderr)
         if not self._closing and not getattr(self, "smoke_test", False):
