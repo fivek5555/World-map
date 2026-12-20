@@ -1,0 +1,4 @@
+# Keep release input checksums stable on fresh checkouts.
+assets/Westland.worldforge.json text eol=lf
+data/historical/registry.json text eol=crlf
+data/historical/**/manifest.json text eol=crlf

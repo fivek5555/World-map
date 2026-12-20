@@ -18,7 +18,8 @@ DENSITY = 45  # verified in both the world file and GeoTIFF
 MAX_Z = round(log2(DENSITY * 180 / TILE_SIZE))
 _CONFIG = (SHA256, SOURCES[LAND], SOURCES[LAKES], WEST, SOUTH, EAST, NORTH, TILE_SIZE, BLEED)
 VERSION = 'global-plate-carree-v2-' + sha256(repr(_CONFIG).encode()).hexdigest()[:20]
-INDEX = ROOT / 'work' / 'cache' / ('terrain-' + VERSION + '.sqlite')
+from .runtime import index
+INDEX = index('terrain-' + VERSION + '.sqlite')
 
 
 def connect():

@@ -7,10 +7,10 @@ import json
 from math import floor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from .runtime import ROOT,index,FROZEN,FIX
 SOURCE = ROOT/'data/ne_10m_populated_places.geojson'
 SHA256 = '9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b'
-CACHE = ROOT/'work/cache/places-5.1.2-v1.json'
+CACHE = index('places-5.1.2-v1.json')
 CACHE_SHA = 'b5fef603f8b3444b3d64bf1d52466d88ea07d49f2a4d43f10857d4a78e04075a'
 
 
@@ -111,5 +111,7 @@ class Catalogue:
 def catalogue():
     data = CACHE.read_bytes() if CACHE.exists() else b''
     if hashlib.sha256(data).hexdigest()!=CACHE_SHA:
+        if FROZEN:
+            raise ValueError('内置城市库缺失或损坏。'+FIX)
         data = prepare_places()
     return Catalogue(json.loads(data))

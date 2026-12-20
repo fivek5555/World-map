@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<defs><linearGradient id="sea" x2="0.4" y2="1"><stop stop-color="#46667f"/><stop offset="1" stop-color="#1c3348"/></linearGradient></defs>
+<circle cx="124" cy="125" r="116" fill="#122333"/><circle cx="124" cy="125" r="105" fill="url(#sea)" stroke="#e6bc68" stroke-width="7"/>
+<g fill="none" stroke="#abc9cd" opacity=".42" stroke-width="3"><ellipse cx="124" cy="125" rx="55" ry="104"/><path d="M20 125H228M124 22V229M35 72Q124 101 213 72M35 178Q124 149 213 178"/></g>
+<g fill="#9cb6a3"><path d="M41 77L68 52L98 40L115 51L114 65L89 70L81 88L91 98L74 108L72 127L88 135L94 128L111 131L135 149L131 166L115 176L104 200L93 201L86 179L80 167L85 151L61 132L48 117Z"/><path d="M145 41L173 53L182 67L202 74L211 99L181 104L168 93L157 111L139 107L135 86L151 81L158 67L142 60Z"/></g>
+<g transform="translate(182 176)" stroke="#182936" stroke-linejoin="round"><path d="M0-84L16-18L72 0L17 15L0 75L-16 16L-82 0L-17-18Z" fill="#f4d690" stroke-width="9"/><path d="M0-72L0 0L-14-14Z M60 0L0 0L12-14Z M0 64L0 0L14 13Z M-68 0L0 0L-14 14Z" fill="#bd8435" stroke="none"/><circle r="7" fill="#182936" stroke="none"/></g></svg>

@@ -1,5 +1,6 @@
 """UI adapter for the Qt-independent editor and project storage."""
 from pathlib import Path
+from .runtime import documents
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor, QKeySequence
@@ -98,7 +99,7 @@ class EditingMixin(VisualizationMixin):
             title+=f" — {self.container_path.name}"
         if self.editor.dirty or any(ws.editor.dirty for key,ws in getattr(self,'geographies',{}).items() if key!=getattr(self,'active_geography',None)):
             title+=" *"
-        self.setWindowTitle(title + " · 超高清创作试用版")
+        self.setWindowTitle(title)
 
     def _apply_edit(self,event):
         if event.art_only:
@@ -321,7 +322,7 @@ class EditingMixin(VisualizationMixin):
             path=self.project_path
         if path is None:
             name,_=QFileDialog.getSaveFileName(self,"保存WorldForge项目",
-                str(self.project_path or Path.cwd()/"worldforge-project.json"),"WorldForge JSON (*.json)",
+                str(self.project_path or documents()/"worldforge-project.json"),"WorldForge JSON (*.json)",
                 options=QFileDialog.Option.DontConfirmOverwrite)
             if not name:
                 return False

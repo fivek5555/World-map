@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+from .runtime import documents
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +15,13 @@ from .atlas import page_plan, entries
 from .print_engine import dimensions, estimate
 from .work_settings import capture, freeze, print_camera
 
-ROOT = Path(__file__).resolve().parents[1]
+from .runtime import ROOT,CACHE,FROZEN
+
+
+def worker_arguments(folder,destination):
+    if FROZEN:
+        return ['--export-worker',str(folder),str(destination),str(os.getpid())]
+    return ['-B','-m','worldforge.export_worker','--watch-parent',str(folder),str(destination)]
 
 
 def version(path):
@@ -119,20 +126,40 @@ class Progress(QDialog):
             self.failure = str(exc) or '无法准备导出数据'
             super().reject()
             return
-        self.process.start(sys.executable,['-B','-m','worldforge.export_worker','--watch-parent',str(self.folder),str(self.destination)])
+        if FROZEN:
+            self.offset = 0
+            self.monitor = QTimer(self)
+            self.monitor.timeout.connect(self.read)
+            self.monitor.start(100)
+        self.process.start(sys.executable,worker_arguments(self.folder,self.destination))
 
     def read(self):
-        while self.process.canReadLine():
+        if FROZEN:
             try:
-                stage,value,_ = json.loads(bytes(self.process.readLine()))
-            except (ValueError,TypeError):
-                continue
-            if value<0:
-                self.failure = stage
-            else:
-                self.stage.setText(stage)
-                self.bar.setValue(value)
-                self.complete = value==99
+                with (self.folder/'progress.jsonl').open('rb') as f:
+                    f.seek(self.offset)
+                    for line in f:
+                        if not line.endswith(b'\n'):
+                            break
+                        self.offset += len(line)
+                        self.report(line)
+            except OSError:
+                pass
+            return
+        while self.process.canReadLine():
+            self.report(bytes(self.process.readLine()))
+
+    def report(self,line):
+        try:
+            stage,value,_ = json.loads(line)
+        except (ValueError,TypeError):
+            return
+        if value<0:
+            self.failure = stage
+        else:
+            self.stage.setText(stage)
+            self.bar.setValue(value)
+            self.complete = value==99
 
     def error(self,code):
         if code==QProcess.FailedToStart:
@@ -140,6 +167,8 @@ class Progress(QDialog):
             super().reject()
 
     def finished_job(self,code,status):
+        if hasattr(self,"monitor"):
+            self.monitor.stop()
         self.read()
         if not self.cancelled and status==QProcess.NormalExit and code==0 and self.complete:
             self.accept()
@@ -148,11 +177,18 @@ class Progress(QDialog):
             self.failure = bytes(self.process.readAllStandardError()).decode('utf8','replace')[-480:] or '导出进程异常退出'
         super().reject()
 
+    def stop_worker(self):
+        if FROZEN:
+            # onedir starts the interpreter directly, with no venv launcher.
+            self.process.kill()
+        else:
+            self.process.closeWriteChannel()
+
     def reject(self):
         self.cancelled = True
         self.stage.setText('正在取消并清理临时文件…')
         if self.process.state()!=QProcess.NotRunning:
-            self.process.closeWriteChannel()
+            self.stop_worker()
         elif not self.timer.isActive():
             super().reject()
 
@@ -167,7 +203,7 @@ class Progress(QDialog):
             finally:
                 self.timer.stop()
                 if self.process.state()!=QProcess.NotRunning:
-                    self.process.closeWriteChannel()
+                    self.stop_worker()
                     self.process.waitForFinished(-1)
         if self.failure and not self.cancelled:
             raise ValueError(self.failure)
@@ -185,7 +221,7 @@ def export_png(host,source,edge,spec=None,parent=None,*,scope="viewport"):
         size = page_plan(v,spec,source,entries(v,source)).size if spec else dimensions(source,edge)
         name = 'worldforge-atlas.png' if spec else 'worldforge-map.png'
         path,_ = QFileDialog.getSaveFileName(parent,'导出 PNG · '+estimate(size).splitlines()[0],
-                    str(Path.cwd()/name),'PNG 图片 (*.png)',options=QFileDialog.DontConfirmOverwrite)
+                    str(documents()/name),'PNG 图片 (*.png)',options=QFileDialog.DontConfirmOverwrite)
         if not path:
             return False
         target = Path(path)
@@ -203,7 +239,7 @@ def export_png(host,source,edge,spec=None,parent=None,*,scope="viewport"):
         try:
             inputs = snapshot(host,source,edge,spec,size,scope)
             # Only the PNG may enter a shared/synchronised output directory.
-            cache = ROOT/'work'/'cache'
+            cache = CACHE
             cache.mkdir(parents=True,exist_ok=True)
             with tempfile.TemporaryDirectory(prefix='.wf-export-',dir=target.parent) as directory:
                 with tempfile.TemporaryDirectory(prefix='print-',dir=cache) as private:

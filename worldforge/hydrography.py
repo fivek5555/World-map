@@ -67,7 +67,7 @@ class Hydrography:
             action.blockSignals(False)
         host = self.view.window()
         if hasattr(host, 'statusBar'):
-            host.statusBar().showMessage(f'水系已关闭（{error}）。请运行 scripts/download_data.py 并重启。')
+            host.statusBar().showMessage(f'水系已关闭（{error}）。请修复数据后重启，详见帮助。')
         self.view.viewport().update()
 
     def draw(self, painter, rect, style, level, *, exact=False, factor=1.):

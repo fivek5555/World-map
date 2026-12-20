@@ -1,0 +1,12 @@
+{
+  "data/ne_110m_admin_0_countries.geojson": "6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f",
+  "data/ne_10m_admin_1_states_provinces.geojson": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+  "work/cache/hydro-plate-carree-v1-422ad68c51fc056cd261.sqlite": "42832f78fd7570b259bc5901fcc9bfdc99d3f19030de775a9872bc928488bb48",
+  "work/cache/terrain-global-plate-carree-v2-adeb1b5abd298d4f5c98.sqlite": "1f49ffe0c0352d050011bf4cda950d4baaebbe39aece8d75b93633ba067c77aa",
+  "work/cache/ocean-plate-carree-v1-401532ead973da4afabc.sqlite": "5b82d05e9e03cfc3c28efef364b58d44e93d337c9721a78180f7d75c1a0cb2e3",
+  "work/cache/places-5.1.2-v1.json": "b5fef603f8b3444b3d64bf1d52466d88ea07d49f2a4d43f10857d4a78e04075a",
+  "data/historical/registry.json": "24fc630b4573499099b70521499f6aa3a07034b31e62cdb25f39ce32192b8e22",
+  "data/historical/german-empire-1914/empire-outline/manifest.json": "b327849f0b640da8743926151f3b7ff930ac52c489e37ffee2a56a4a347588c4",
+  "data/historical/prussia-1914/districts/manifest.json": "51b74927800845d78d0f5595242f0252dbf894125151bfac6a66173cd9bae02c",
+  "data/historical/prussia-1914/provinces/manifest.json": "6b8101814314352aa1f36a7511ccdc424203865327017fae7e88079c0b811944"
+}

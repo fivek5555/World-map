@@ -1,5 +1,6 @@
 """Exit saving without activating/rebuilding inactive geography scenes."""
 from pathlib import Path
+from .runtime import documents
 from PySide6.QtWidgets import QMessageBox,QFileDialog
 from .storage import save_project,ProjectError
 
@@ -8,7 +9,7 @@ def save_workspace(window,key):
     if key==window.active_geography:return window.save_project()
     path=ws.path
     if path is None:
-        name,_=QFileDialog.getSaveFileName(window,'保存独立工作区：'+key,str(Path.cwd()/'worldforge-project.json'),'WorldForge JSON (*.json)')
+        name,_=QFileDialog.getSaveFileName(window,'保存独立工作区：'+key,str(documents()/'worldforge-project.json'),'WorldForge JSON (*.json)')
         if not name:return False
         path=Path(name)
     path=Path(path).resolve()

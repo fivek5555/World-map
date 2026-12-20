@@ -9,7 +9,7 @@ from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
 
-from . import __version__
+from . import __version__,runtime
 from .loader import ADM1_PATH, ADM1_SHA256, DATA_PATH, GeoJSONSource, MapDataError
 from .map_view import MapView
 from .models import FeatureSource
@@ -129,12 +129,12 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
 
     def _load_failed(self, message):
         self.adm1_error = message
-        self._adm1_message = "ADM1 加载失败：运行 scripts/download_data.py 恢复数据"
+        self._adm1_message = "ADM1 加载失败。"+runtime.FIX
         self.layer_actions["ADM1"].setChecked(False)
         self._selection_changed(None)
         print(f"ADM1 load failed: {message}", file=sys.stderr)
         if not self._closing and not getattr(self, "smoke_test", False):
-            QMessageBox.warning(self, "ADM1 数据加载失败", f"{message}\n运行 scripts/download_data.py 恢复数据。")
+            QMessageBox.warning(self, "ADM1 数据加载失败", f"{message}\n{runtime.FIX}")
 
     def _selection_changed(self, feature):
         # The canvas previews every hit. Avoid relayout of the status bar and
@@ -225,21 +225,25 @@ def main(argv=None) -> int:
     parser.add_argument("--historical-manifest", type=Path, help="本地历史数据集清单")
     parser.add_argument('--historical-dataset', help='明确加载正式目录中的数据集 ID')
     parser.add_argument('--history-catalog', action='store_true', help='查看1914历史目录；不自动激活普鲁士')
+    parser.add_argument("--verify-project",type=Path,help=argparse.SUPPRESS)
+    parser.add_argument("--verify-output",type=Path,help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    app.setApplicationName("WorldForge")
+    runtime.brand(app)
     try:
         adm1_source = GeoJSONSource(args.adm1_data, 1,
                                    ADM1_SHA256 if args.adm1_data.resolve() == ADM1_PATH.resolve() else None)
         window = MainWindow(GeoJSONSource(args.data), adm1_source)
     except MapDataError as exc:
-        message = f"{exc}\n\n获取真实地图数据：python scripts/download_data.py\n详见 README.md。"
+        message = f"{exc}\n{runtime.FIX}"
         if args.smoke_test:
             print(message, file=sys.stderr)
         else:
             QMessageBox.critical(None, "WorldForge — 数据加载失败", message)
         return 1
     window.smoke_test = args.smoke_test
+    from .release_ui import install
+    install(window,args.smoke_test)
     fixed_index = window.label_selector.findData('fixed')
     if fixed_index >= 0:
         window.label_selector.setCurrentIndex(fixed_index)
@@ -303,6 +307,14 @@ def main(argv=None) -> int:
             result = int(bool(window.adm1_error) or not (layer and layer.ready))
             if args.border_demo and not requested:
                 result |= int(window._demo_pending or not window.map_view.tile_engine.shade.active)
+            if result==0 and args.verify_project and args.verify_output:
+                try:
+                    from .release_check import check
+                    check(window,args.verify_project,args.verify_output)
+                except Exception:
+                    import logging
+                    logging.exception("release check")
+                    result = 1
             if args.screenshot:
                 args.screenshot.parent.mkdir(parents=True, exist_ok=True)
                 if not window.grab().save(str(args.screenshot)):

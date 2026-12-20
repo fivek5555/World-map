@@ -18,7 +18,8 @@ COLORS = ('607F94', '536F85', '4F6980', '4C657D', '4A627A', '465F76',
           '40596F', '3E566C', '3D546A', '3C5369', '3B5268', '3B5268', '3B5268')
 _CONFIG = (SHA256, SOURCES[LAND], SOURCES[LAKES], DEPTHS, COLORS, MAX_Z, TILE_SIZE, BLEED)
 VERSION = 'ocean-plate-carree-v1-' + sha256(repr(_CONFIG).encode()).hexdigest()[:20]
-INDEX = ROOT / 'work' / 'cache' / (VERSION + '.sqlite')
+from .runtime import index
+INDEX = index(VERSION + '.sqlite')
 
 
 def connect():

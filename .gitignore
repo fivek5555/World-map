@@ -4,6 +4,9 @@ __pycache__/
 work/
 # Generated files
 outputs/
+/release/
+/build/
+/dist/
 imports/
 
 # Environment and private configuration

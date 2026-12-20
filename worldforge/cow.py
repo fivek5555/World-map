@@ -178,6 +178,12 @@ def decode(envelope,expected=None):
     if set(raw)!={'business','base','replacements','features','engine'} or raw['engine']!='cow-v1':raise ValueError('schema 7字段无效')
     b=raw['base'];ref=DatasetRef(**b['dataset'])
     if not Path(b['path']).is_absolute():raise ValueError('基础数据路径必须明确指向绝对路径')
+    from .runtime import FROZEN
+    from .loader import ADM1_PATH
+    # A moved project may still point at the author's original installation.
+    # Rebind only an identical official base. verified_base also checks every byte.
+    if FROZEN and ref==DatasetRef():
+        b = dict(b,path=str(ADM1_PATH))
     if Path(b['path']).stat().st_size>512*1024*1024:raise ValueError('基础GeoJSON超过512MiB安全上限')
     base=verified_base(b['path'],ref);features=base.features
     if hashlib.sha256(_canonical(sorted(base.by_id))).hexdigest()!=b['id_sha256']:raise ValueError('基础稳定ID集合不一致')

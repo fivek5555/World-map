@@ -3,7 +3,8 @@ import hashlib,json,os,tempfile,zipfile
 from pathlib import Path
 import shapely
 
-ROOT=Path(__file__).resolve().parents[1]/'work/cache/exact-land-v1'
+from .runtime import CACHE
+ROOT=CACHE/'exact-land-v1'
 VERSION='exact-land-v1'
 STATS={'hits':0,'misses':0,'writes':0,'rejected':0}
 def metadata(source):
@@ -35,7 +36,7 @@ def store(source,land,root=None):
     path,m=location(source,root or ROOT);temporary=None
     try:
         if not valid(land):return
-        if root is None and not path.resolve().is_relative_to(Path(__file__).resolve().parents[1]):return
+        if root is None and not path.resolve().is_relative_to(CACHE.resolve()):return
         raw=shapely.to_wkb(land)
         if len(raw)>60*1024*1024:return
         path.parent.mkdir(parents=True,exist_ok=True)

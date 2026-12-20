@@ -1,6 +1,7 @@
 """Single save/open entry over independently retained project states."""
 import json
 from pathlib import Path
+from .runtime import documents
 from dataclasses import replace
 from PySide6.QtWidgets import QFileDialog,QMessageBox
 from . import workspace_container as container
@@ -13,7 +14,7 @@ def save_container(window,path=None,save_as=False):
     window.map_view.finish_stroke();window._remember_geography()
     if path is None and not save_as:path=getattr(window,'container_path',None)
     if path is None:
-        name,_=QFileDialog.getSaveFileName(window,'另存统一项目容器（保留独立状态）',str(Path.cwd()/'worldforge-workspaces.json'),'JSON (*.json)')
+        name,_=QFileDialog.getSaveFileName(window,'另存统一项目容器（保留独立状态）',str(documents()/'worldforge-workspaces.json'),'JSON (*.json)')
         if not name:return False
         path=Path(name)
     path=Path(path).resolve()

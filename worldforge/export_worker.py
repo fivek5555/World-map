@@ -17,7 +17,12 @@ from .print_engine import output
 
 
 def notify(stage,percent,size=None):
-    print(json.dumps([stage,percent,size]),flush=True)
+    line = json.dumps([stage,percent,size])
+    if getattr(notify,'path',None):
+        with notify.path.open('ab') as stream:
+            stream.write(line.encode('ascii')+b'\n')
+    else:
+        print(line,flush=True)
 
 
 def features_for(project,extra):
@@ -66,7 +71,8 @@ def bind(view,project,job,folder):
 
 def main(folder,destination=None):
     app = QApplication.instance() or QApplication([])
-    app.setApplicationName('WorldForge')
+    from .runtime import brand
+    brand(app)
     from PySide6.QtGui import QFontDatabase
     if not QFontDatabase.families():
         raise ValueError('未找到系统字体，请使用 Windows 原生绘图环境')
@@ -93,6 +99,30 @@ def watch_parent():
         os.read(0,1)
     finally:
         os._exit(2)
+
+
+def frozen_main(args):
+    import ctypes,os,threading,logging
+    from .runtime import CACHE
+    folder,destination = (Path(x).resolve() for x in args[:2])
+    if (folder.parent!=CACHE.resolve() or not folder.name.startswith('print-')
+            or not destination.name.startswith('.wf-export-') or any(destination.iterdir())):
+        raise ValueError('导出任务目录无效')
+    notify.path = folder/'progress.jsonl'
+    def monitor(pid):
+        kernel = ctypes.WinDLL('kernel32')
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel.OpenProcess(0x100000,False,pid)
+        if not handle or kernel.WaitForSingleObject(ctypes.c_void_p(handle),-1)==0:
+            os._exit(2)
+    threading.Thread(target=monitor,args=(int(args[2]),),daemon=True).start()
+    try:
+        main(folder,destination)
+        return 0
+    except Exception as exc:
+        logging.exception('Export failed')
+        notify(str(exc) or type(exc).__name__,-1)
+        return 1
 
 
 if __name__=='__main__':

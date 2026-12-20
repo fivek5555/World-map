@@ -12,7 +12,8 @@ from pathlib import Path
 from .models import MapFeature, Polygon
 from .projection import project
 
-DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "ne_110m_admin_0_countries.geojson"
+from .runtime import ROOT
+DATA_PATH = ROOT / "data" / "ne_110m_admin_0_countries.geojson"
 ADM1_PATH = DATA_PATH.with_name("ne_10m_admin_1_states_provinces.geojson")
 ADM1_SHA256 = "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5"
 

@@ -246,7 +246,7 @@ class RasterLayer:
         host = self.view.window()
         if hasattr(host, 'statusBar'):
             host.statusBar().showMessage(
-                f'{self.title}已关闭（{error}）。请运行 scripts/download_data.py {self.rebuild} 并重启。')
+                f'{self.title}已关闭（{error}）。请修复数据后重启，详见帮助。')
 
     def export(self, painter, source, width):
         if not self.active or not source.intersects(EXTENT):

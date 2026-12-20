@@ -74,7 +74,7 @@ class CityDock(QDockWidget):
             try:
                 self.overlay.catalogue = self.book = catalogue()
             except (ValueError,OSError) as exc:
-                self.hint.setText('底库不可用，请运行 scripts/download_data.py。仍可自建城市。')
+                self.hint.setText('底库不可用，请修复安装。仍可自建城市。')
                 self.hint.setToolTip(str(exc))
                 return
             self.overlay.invalidate()

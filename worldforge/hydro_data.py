@@ -10,7 +10,7 @@ import sqlite3
 from PySide6.QtCore import QByteArray, QDataStream, QIODevice, Qt
 from PySide6.QtGui import QPainterPath
 
-ROOT = Path(__file__).resolve().parents[1]
+from .runtime import ROOT, index, FIX
 RIVERS = 'ne_10m_rivers_lake_centerlines.geojson'
 LAKES = 'ne_10m_lakes.geojson'
 LAND = 'ne_10m_land.geojson'
@@ -23,7 +23,7 @@ SOURCES = {
 RANKS = ((1, 1), (3, 3), (5, 5), (7, 7), (10, 9))
 TOLERANCES = (.045, .021, .009, .003, 0.)
 VERSION = 'plate-carree-v1-' + sha256(''.join(SOURCES.values()).encode()).hexdigest()[:20]
-INDEX = ROOT / 'work' / 'cache' / ('hydro-' + VERSION + '.sqlite')
+INDEX = index('hydro-' + VERSION + '.sqlite')
 
 
 def level_for(span):
@@ -55,7 +55,7 @@ def read_path(blob):
     path = QPainterPath()
     stream >> path
     if stream.status() != QDataStream.Status.Ok:
-        raise ValueError('水系缓存损坏，请重新运行 scripts/download_data.py')
+        raise ValueError('水系缓存损坏。'+FIX)
     return path
 
 

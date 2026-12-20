@@ -1,4 +1,19 @@
-# WorldForge v0.14.2 超高清导出与创作流程
+# WorldForge v1.0.0
+
+WorldForge 是 Anno 的架空历史地图创作工具。以 v0.14.2 为基线，保留精确疆界、国家与阵营、城市、自然地理、作品排版和最高 16K PNG 导出。Windows x64 正式版已由 Anno 完成安装及试用验收。
+
+**[下载 v1.0.0 正式版](https://github.com/fivek5555/World-map/releases/tag/v1.0.0)** · [安装包](https://github.com/fivek5555/World-map/releases/download/v1.0.0/WorldForge-v1.0.0-Windows-x64-Setup.exe) · [便携版](https://github.com/fivek5555/World-map/releases/download/v1.0.0/WorldForge-v1.0.0-Windows-x64-Portable.zip) · [SHA-256 校验清单](https://github.com/fivek5555/World-map/releases/download/v1.0.0/SHA256SUMS.txt)
+
+安装包及程序未进行代码签名。请从本仓库的 Release 下载并核对 SHA-256。源代码压缩包不含运行环境和预处理地图。
+
+- **安装使用**　运行 `WorldForge-v1.0.0-Windows-x64-Setup.exe`。也可完整解压便携包，双击 `WorldForge/WorldForge.exe`，请保留旁边的 `_internal` 目录。两者都带离线数据。
+- **第一次绘图**　在「帮助 → 快速开始」打开「西陆与南湾」，解压示例到文档目录后按 Ctrl+O 打开。建议旧项目首次使用「另存为」保存副本。
+- **源代码开发**　在本地开发目录双击 `start_worldforge.cmd`，使用独立 .venv 和本地地图数据。构建环境、发行物和本机验证输出不纳入源码。
+- **资料**　[发行说明与核验范围](docs/RELEASE_v1.0.0.md) · [复建步骤](packaging/README.md) · [快速开始](docs/quick.html) · [图文手册](docs/manual.html) · [数据说明](data/SOURCE.md)。示例压缩包和第三方许可链接请通过发行版内置帮助访问。
+
+以下为历史开发记录，其中的样张和本机路径仅用于相应版本。
+
+## WorldForge v0.14.2 超高清导出与创作流程
 
 基于 [v0.14.1](https://github.com/fivek5555/World-map/tree/v0.14.1)，2026-12-20 经用户验收批准正式归档。双击 `start_worldforge.cmd` 启动。使用「导出 → 导出地图 PNG…」选择取景与长边。通过顶部「地图作品…」管理多套版式、独立主题和固定地理范围。保存作品配置后还需保存项目。旧档升级建议先另存。
 
