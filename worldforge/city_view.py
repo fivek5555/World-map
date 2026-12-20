@@ -13,6 +13,7 @@ from .faction_map import label_weight
 
 
 CITY_MAX_SPAN_DEG = 120.0
+CITY_FADED_LABEL_OPACITY = 0.40
 
 
 def city_lod_visible(longitude_span):
@@ -94,7 +95,9 @@ def reserve_fixed(reserved, label, transform, visible_scale, *, export=False):
     """Project cached local glyph bounds with the same fade used to draw them."""
     alpha = _fixed_label_alpha(label.geo_height*transform.m11(),for_export=export)[0]
     opacity = alpha*label_weight(label.layout_kind,visible_scale,label.fade_at)
-    if opacity <= .08:
+    # A country/faction label that has faded into a background watermark
+    # should not reserve the spaces where readable city names can go.
+    if opacity <= CITY_FADED_LABEL_OPACITY:
         return
     for box in label.glyph_boxes or (label.path.boundingRect(),):
         reserved.append((transform.mapRect(box.translated(label.anchor)),opacity,(label.path,box)))
