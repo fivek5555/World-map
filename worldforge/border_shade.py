@@ -439,7 +439,7 @@ class BorderShade:
         painter.drawPixmap(dest,pixmap,part.translated(-area.x(),-area.y()))
         painter.restore()
 
-    def export(self, painter, source, scale):
+    def export(self, painter, source, scale, band=None):
         if not self.active or not WORLD.intersects(source):
             return
         # Use the same core and radius as the screen, at output pixel density.
@@ -451,6 +451,8 @@ class BorderShade:
             painter.setOpacity(self.strength/100.)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing,False)
             for y in range(ceil(clip.height()/size)):
+                if band is not None and not band.intersects(QRectF(clip.left(),clip.top()+y*size,clip.width(),size)):
+                    continue
                 for x in range(ceil(clip.width()/size)):
                     left,top = clip.left()+x*size,clip.top()+y*size
                     result = mask(self.view,QRectF(left,top,size,size),4.8)

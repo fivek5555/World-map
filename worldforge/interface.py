@@ -95,6 +95,7 @@ def arrange(w,advanced):
     w.map_view.ocean.add_actions(layers)
     w.map_view.tile_engine.shade.add_actions(layers)
     layers.addSeparator()
+    w.map_view.city_actions = {}
     for title,flag in [('城市标记','markers'),('城市名称','names')]:
         action = layers.addAction(title)
         action.setCheckable(True)
@@ -104,6 +105,7 @@ def arrange(w,advanced):
             setattr(overlay,field,on)
             overlay.invalidate()
         action.toggled.connect(toggle)
+        w.map_view.city_actions[flag] = action
     layers.addSeparator()
     night = layers.addAction('深色海面')
     night.setCheckable(True)
@@ -127,6 +129,8 @@ def arrange(w,advanced):
         if act is not None and not act.isChecked():
             act.setChecked(True)
     w.label_selector.currentIndexChanged.connect(sync_label_menu)
+    from .work_settings import install as install_display
+    install_display(w)
     sync_label_menu()
     top = w.addToolBar('项目操作')
     top.setMovable(False)
@@ -141,6 +145,7 @@ def arrange(w,advanced):
     top.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
     top.addSeparator()
     top.addWidget(w.display_selector)
+    top.addAction(w.works_action)
     top.addSeparator()
     for dock in (panel,w.faction_dock,w.region_dock,w.city_dock):
         action = dock.toggleViewAction()

@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen
 from shapely import box
 
 from .emblem_ui import fit_image, image_for, thumbnail
-from .map_export import render_map
+from .map_export import render_map, set_metadata
 from .map_view import WORLD_RECT
 from .political_view import map_font
 
@@ -30,7 +30,8 @@ class Label:
 class Layout:
     scope: str = 'viewport'
     orientation: int = 0
-    width: int = 3000
+    width: int = 2400
+    bounds: list | None = None
     margin: int = 54
     background: str = PAPER
     paper: bool = True
@@ -73,10 +74,13 @@ def defaults(view):
     return spec
 
 
-def source_rect(view, scope):
+def source_rect(view, scope, bounds=None):
+    if scope == 'custom' and bounds:
+        west,east,south,north = bounds
+        return QRectF(west,-north,east-west,north-south)
     if scope == 'world':
         return QRectF(WORLD_RECT)
-    return view.mapToScene(view.viewport().rect()).boundingRect()
+    return view.mapToScene(view.viewport().rect()).boundingRect().intersected(WORLD_RECT)
 
 
 def entries(view, source):
@@ -223,7 +227,7 @@ def _paint_scale(p, area, spec, scale):
     _text(p,QRectF(start,y+4,span+4,size*1.65),label,f,color)
 
 
-def compose(view, spec, source, catalog, preview=None):
+def page_plan(view, spec, source, catalog, preview=None):
     """Only a final export renders a new map. Layout never changes the camera."""
     items = [value for key,value in catalog.items() if key not in spec.excluded
              and (key!='@neutral' or spec.independent)] if spec.legend else []
@@ -266,7 +270,7 @@ def compose(view, spec, source, catalog, preview=None):
     else:
         height = reserved + max(natural,legend_h if side else 0)
     area_h = height-reserved
-    if area_h < 160 or (side and legend_h>area_h):
+    if (area_h < 160 and spec.orientation) or area_h<=0 or (side and legend_h>area_h):
         raise ValueError('图例或文字超出画幅，请选自动版式、增加列数或减少条目')
     zoom = min(1.,area_h/natural)
     target = QRectF(0,0,map_w*zoom,natural*zoom)
@@ -275,34 +279,35 @@ def compose(view, spec, source, catalog, preview=None):
     legend = QRectF(m if side!=2 else m+map_w+gap,
                     m+head+(area_h-legend_h)/2 if side else m+head+area_h+gap,
                     legend_w,legend_h)
-    output_w = spec.width if preview is None else min(1550,int(2600*width/height))
-    factor = output_w/width
-    output_h = round(height*factor)
+    from types import SimpleNamespace
+    factor = spec.width/max(width,height) if preview is None else min(1550/width,2600/height)
+    output_w,output_h = round(width*factor),round(height*factor)
+    if not 640 <= spec.width <= 16384 or min(output_w,output_h)<1:
+        raise ValueError('请调整画幅或输出长边')
+    left,top = round(target.x()*factor),round(target.y()*factor)
+    mw = round(target.width()*factor)
+    mh = round(target.height()*factor) if source.height()>source.width() else round(mw*source.height()/source.width())
+    if mw < 1 or mh < 1 or mh>16384:
+        raise ValueError('地图过窄，请调整画幅或取景范围')
     if preview is None:
-        # Keep the freshly rendered map on the output pixel grid.
-        target = QRectF(*(round(v*factor)/factor for v in target.getRect()))
-    if (not 640<=spec.width<=8192 or output_h<1 or spec.width*round(height*spec.width/width)>33554432):
-        raise ValueError('超出导出像素限制，请降低输出宽度或缩短图例')
-    if target.width()*spec.width/width<64:
-        raise ValueError('地图宽度不足 64 像素，请调整画幅')
-    base = preview if preview is not None else render_map(view,source,round(target.width()*factor))
-    result = QImage(output_w,output_h,QImage.Format_ARGB32_Premultiplied)
-    if result.isNull():
-        raise ValueError('内存不足，请调低图片宽度')
-    result.fill(QColor(spec.background) if spec.paper else QColor(0,0,0,0))
-    for key in base.textKeys():
-        result.setText(key,base.text(key))
-    with QPainter(result) as p:
+        target = QRectF(left/factor,top/factor,mw/factor,mh/factor)
+    def draw(p, base, start):
         p.setRenderHints(QPainter.Antialiasing|QPainter.TextAntialiasing|QPainter.SmoothPixmapTransform)
         p.scale(factor,factor)
-        for line,label,f,top,h in headers:
-            _text(p,QRectF(m,m+top,inside,h),line,f,label.color,label.align)
+        for line,label,f,head_y,h in headers:
+            _text(p,QRectF(m,m+head_y,inside,h),line,f,label.color,label.align)
             if label is spec.date and label.align==1:
                 half = QFontMetricsF(f).horizontalAdvance(line)*.5+22
                 if half+72 < inside/2:
                     for sign in (-1,1):
-                        _rule(p,width/2+sign*half,m+top+h/2,width/2+sign*(half+72),label.color,1.5)
-        p.drawImage(target,base)
+                        _rule(p,width/2+sign*half,m+head_y+h/2,width/2+sign*(half+72),label.color,1.5)
+        if preview is not None:
+            p.drawImage(target,base)
+        elif base is not None:
+            p.save()
+            p.scale(1/factor,1/factor)
+            p.drawImage(QPointF(left,top+start),base)
+            p.restore()
         if spec.frame:
             p.setPen(QPen(QColor(spec.frame_color),spec.frame_width))
             p.setBrush(Qt.NoBrush)
@@ -336,4 +341,30 @@ def compose(view, spec, source, catalog, preview=None):
                 if QFontMetricsF(f).horizontalAdvance(spec.author.text) > footer.width():
                     raise ValueError('署名太长，请减小字号或调整位置')
                 _text(p,footer,spec.author.text,f,spec.author.color,spec.author.align)
+    return SimpleNamespace(size=(output_w,output_h), top=top, mw=mw, mh=mh, draw=draw)
+
+
+def compose(view,spec,source,catalog,preview=None,*,page=None,plan=None,offset=0,rows=None,composed=None):
+    page = page or page_plan(view,spec,source,catalog,preview)
+    width,height = page.size
+    rows = height if rows is None else rows
+    if width*rows > 33554432:
+        raise ValueError('请使用分条带导出')
+    start = max(0,offset-page.top)
+    stop = min(page.mh,offset+rows-page.top)
+    base = preview
+    if base is None and stop>start:
+        if plan is None:
+            plan = {"height":page.mh}
+        base = render_map(view,source,page.mw,offset=start,rows=stop-start,plan=plan)
+    if composed:
+        composed()
+    result = QImage(width,rows,QImage.Format_ARGB32_Premultiplied)
+    if result.isNull():
+        raise ValueError('内存不足，请调低输出长边')
+    result.fill(QColor(spec.background) if spec.paper else QColor(0,0,0,0))
+    set_metadata(result,view)
+    with QPainter(result) as p:
+        p.translate(0,-offset)
+        page.draw(p,base,start)
     return result

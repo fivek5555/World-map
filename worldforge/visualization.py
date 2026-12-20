@@ -1,10 +1,12 @@
 """Display controls and map-only PNG export dialogs; no project mutations."""
-from pathlib import Path
+from .framing import scope_controls, resolution
+from .print_engine import estimate, dimensions
+from .atlas import Layout, source_rect
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import (QComboBox,QDialog,QDialogButtonBox,QFileDialog,QFormLayout,
-                              QLabel,QMessageBox,QSpinBox)
+from PySide6.QtWidgets import (QComboBox,QDialog,QDialogButtonBox,QFormLayout,
+                              QLabel,QMessageBox)
 
 
 class ExportDialog(QDialog):
@@ -12,22 +14,30 @@ class ExportDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle('导出地图 PNG')
         layout=QFormLayout(self)
-        self.scope=QComboBox()
-        self.scope.addItem('当前视口','viewport')
-        self.scope.addItem('全世界','world')
-        self.width=QSpinBox()
-        self.width.setRange(640,8192)
-        self.width.setValue(2400)
-        self.width.setSuffix(' px')
-        layout.addRow('导出范围',self.scope)
-        layout.addRow('图片宽度',self.width)
-        note=QLabel('高度按地图比例计算。\n不包含工具栏、侧栏、状态栏和选中高亮。\n阵营地图按当前显示设置导出阵营色、边界和名称。\n海洋深浅与地形阴影沿用当前开关和强度。\n河流与湖泊按导出范围和图层开关显示。\n城市仅导出可见层级的首都和重要城市，遵循图层开关。')
+        self.spec = Layout()
+        view = parent.map_view
+        def update(edge=None):
+            if edge is not None:
+                self.spec.width = edge
+            self.rect = source_rect(view,self.spec.scope,self.spec.bounds)
+            try:
+                self.info.setText(estimate(dimensions(self.rect,self.spec.width)))
+                buttons.button(QDialogButtonBox.Ok).setEnabled(True)
+            except ValueError as exc:
+                self.info.setText(str(exc))
+                buttons.button(QDialogButtonBox.Ok).setEnabled(False)
+        scope_controls(layout,self,view,self.spec,update)
+        resolution(layout,self.spec.width,update)
+        self.info = QLabel()
+        layout.addRow(self.info)
+        note=QLabel('长边固定，短边按地图比例计算。\n不包含工具栏、侧栏、状态栏和选中高亮。\n阵营地图按当前显示设置导出阵营色、边界和名称。\n海洋深浅与地形阴影沿用当前开关和强度。\n河流与湖泊按导出范围和图层开关显示。\n城市仅导出可见层级的首都和重要城市，遵循图层开关。')
         note.setWordWrap(True)
         layout.addRow(note)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addRow(buttons)
+        update()
 
 
 class VisualizationMixin:
@@ -60,6 +70,8 @@ class VisualizationMixin:
         menu.addAction(self.export_action)
         from .atlas_ui import open_layout
         menu.addSeparator()
+        from .work_manager import manage
+        self.works_action = menu.addAction('地图作品…',lambda:manage(self))
         menu.addAction('地图作品排版…',lambda:open_layout(self))
         menu.addAction('导出地图作品 PNG…',lambda:open_layout(self,direct=True))
 
@@ -83,23 +95,8 @@ class VisualizationMixin:
             QMessageBox.warning(self,'政治地图无法生成',message+'\n已切回行政区地图，编辑数据未丢失。')
 
     def _export_dialog(self):
-        dialog=ExportDialog(self)
-        if dialog.exec()!=QDialog.DialogCode.Accepted:
-            return
-        name,_=QFileDialog.getSaveFileName(self,'导出地图 PNG',str(Path.cwd()/'worldforge-map.png'),
-                                          'PNG 图片 (*.png)',options=QFileDialog.Option.DontConfirmOverwrite)
-        if not name: return
-        path=Path(name)
-        if not path.suffix: path=path.with_suffix('.png')
-        overwrite=False
-        if path.exists():
-            answer=QMessageBox.question(self,'确认覆盖PNG',f'{path.name} 已存在，是否覆盖？',
-                QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)
-            if answer!=QMessageBox.StandardButton.Yes: return
-            overwrite=True
-        try:
-            size=self.map_view.export_png(path,dialog.width.value(),dialog.scope.currentData(),overwrite=overwrite)
-        except (OSError,ValueError) as exc:
-            QMessageBox.critical(self,'地图导出失败',str(exc))
-            return
-        self.statusBar().showMessage(f'PNG已导出：{path.name} · {size.width()}×{size.height()}')
+        from .export_task import export_png
+        dialog = ExportDialog(self)
+        if dialog.exec()==QDialog.DialogCode.Accepted:
+            export_png(self,dialog.rect,dialog.spec.width,scope=dialog.spec.scope)
+        dialog.deleteLater()

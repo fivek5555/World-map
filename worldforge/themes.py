@@ -94,6 +94,8 @@ def apply_theme(view, theme, *, layers=True):
     finally:
         view.setUpdatesEnabled(True)
         view.viewport().update()
+    if hasattr(view,"remember_style"):
+        view.remember_style()
 
 
 def customize(view):
@@ -131,7 +133,7 @@ def customize(view):
 
 def install(view, menu, night):
     view.night_action = night
-    group = QActionGroup(menu)
+    group = view.theme_group = QActionGroup(menu)
     for t in THEMES:
         act = menu.addAction(t.name)
         act.setCheckable(True)

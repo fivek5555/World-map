@@ -29,6 +29,7 @@ def editable_copy(project,features):
         current_country_id=project.current_country_id,geography_metadata=meta,regions=regions,custom_features=copied,factions=dict(project.factions))
     result.cities = {k:replace(c,feature_id=mapping[c.feature_id])
                      for k,c in project.cities.items() if c.feature_id in mapping}
+    result.display, result.works = project.display, dict(project.works)
     result.capitals = {owner:k for owner,k in project.capitals.items() if k in result.cities}
     validate_custom_features(copied,ref)
     return result

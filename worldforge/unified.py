@@ -39,6 +39,7 @@ def differences(normal, cut):
         "地区":count(regions(normal),regions(cut)),
         "地块增删":len(cut.cow.by_id.keys() ^ {f.feature_id for f in cut.custom_features}),
         "参考图与配准":int(normal.reference_layers!=cut.reference_layers),
+        "地图显示与作品":int(normal.display!=cut.display or normal.works!=cut.works),
         "当前国家":int(normal.current_country_id!=cut.current_country_id),
         "图层可见性":int(normal.context_visibility!=cut.context_visibility),
     }

@@ -1,78 +1,86 @@
 """A modal print workspace, independent of the live editor scene."""
 from copy import deepcopy
-from pathlib import Path
+from uuid import uuid4
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog,
-    QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+    QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
     QSizePolicy, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
-from .atlas import compose, defaults, entries, source_rect
+from .atlas import compose, defaults, entries, source_rect, page_plan
 from .emblem_ui import ICON_SIZE, symbol_icon
-from .map_export import render_map, save_png
+from .map_export import render_map
+from .framing import scope_controls, resolution
+from .export_task import export_png
+from .print_engine import estimate
+from .work_settings import capture, restore, freeze, thaw, dirty, print_camera
+from .presentation import validate
 
 POSITIONS = ('居左','居中','居右')
 
 
-def save_work(host, spec, rect, catalog):
-    path,_ = QFileDialog.getSaveFileName(host,'导出地图作品 PNG',str(Path.cwd()/'worldforge-atlas.png'),
-                         'PNG 图片 (*.png)',options=QFileDialog.DontConfirmOverwrite)
-    if not path:
-        return False
-    target = Path(path)
-    if not target.suffix:
-        target = target.with_suffix('.png')
+def open_layout(host, direct=False, *, key=None, parent=None, use_current=False):
     view = host.map_view
-    try:
-        if target.suffix.lower() != '.png':
-            raise ValueError('文件名须以 .png 结尾')
-        if target.resolve() in view.references.source_paths:
-            raise ValueError('不能覆盖原始参考图片，请另选路径')
-        overwrite = target.exists()
-        if overwrite and QMessageBox.question(host,'确认覆盖',f'{target.name} 已存在，是否覆盖？',
-                                      QMessageBox.Yes|QMessageBox.No,QMessageBox.No) != QMessageBox.Yes:
-            return False
-        image = compose(view,spec,rect,catalog)
-        save_png(image,target,overwrite=overwrite)
-        host.statusBar().showMessage(f'已导出作品 {target.name} · {image.width()} × {image.height()}')
-        return True
-    except (OSError,ValueError,RuntimeError,MemoryError) as exc:
-        QMessageBox.warning(host,'作品导出失败',str(exc) or '请降低输出分辨率')
-        return False
-
-
-def open_layout(host, direct=False):
-    view = host.map_view
+    parent = parent or host
     if not host._is_map_ready() or view._painting:
-        QMessageBox.information(host,'地图作品排版','请等待地图加载完成并结束当前笔划。')
+        QMessageBox.information(parent,'地图作品排版','请等待地图加载完成并结束当前笔划。')
         return
-    if view.display_mode=='administrative':
-        QMessageBox.information(host,'地图作品排版','请先选择政治地图或阵营地图。')
+    p = host.editor.project
+    if direct and not key and p.works:
+        from .work_manager import manage
+        manage(host)
         return
-    key = (id(host.editor.project),view.display_mode=='faction')
-    saved = getattr(host,'_work_settings',{})
-    spec = deepcopy(saved.get(key)) if key in saved else defaults(view)
-    if direct and key in saved:
-        rect = source_rect(view,spec.scope)
-        save_work(host,spec,rect,entries(view,rect))
+    if (not key or use_current) and view.display_mode=='administrative':
+        QMessageBox.information(parent,'地图作品排版','请先选择政治地图或阵营地图。')
         return
-    dlg = LayoutDialog(host,spec)
+    original = capture(host)
+    record = p.works.get(key)
+    dlg = None
     try:
+        if record:
+            spec = thaw(record['layout'])
+            if not use_current:
+                restore(host,record['display'])
+            elif (original['mode']=='faction')!=(record['display']['mode']=='faction'):
+                spec.excluded.clear()
+                spec.heading = '阵营图例' if original['mode']=='faction' else '国家图例'
+            ids = p.factions if view.display_mode=='faction' else p.countries
+            spec.excluded.intersection_update(ids)
+            if direct:
+                rect = source_rect(view,spec.scope,spec.bounds)
+                size = page_plan(view,spec,rect,entries(view,rect)).size
+                if QMessageBox.question(parent,'导出 '+record['name'],estimate(size)+'\n继续导出？')==QMessageBox.Yes:
+                    export_png(host,rect,spec.width,spec,parent)
+                return
+        else:
+            spec = defaults(view)
+        name = record['name'] if record else f'{spec.title.text} {len(p.works)+1}'
+        dlg = LayoutDialog(host,spec,parent,name)
+        dlg.existing = bool(record)
+        dlg.changed_display = use_current
         if dlg.exec()==QDialog.Accepted:
-            host._work_settings = {k:v for k,v in saved.items() if k[0]==key[0]}
-            host._work_settings[key] = spec
+            key = key or uuid4().hex
+            if p.works.get(key)!=dlg.record:
+                p.works[key] = dlg.record
+                dirty(host)
+            return key
+    except (ValueError,RuntimeError,MemoryError,OSError) as exc:
+        QMessageBox.warning(parent,'地图作品',str(exc))
     finally:
-        dlg.timer.stop()
-        dlg.preview.clear()
-        dlg.base = dlg.sheet = None
-        dlg.deleteLater()
+        if dlg:
+            dlg.timer.stop()
+            dlg.preview.clear()
+            dlg.base = dlg.sheet = None
+            dlg.deleteLater()
+        restore(host,original)
 
 
 class LayoutDialog(QDialog):
-    def __init__(self, host, spec):
-        super().__init__(host)
+    def __init__(self, host, spec, parent=None, name="新作品"):
+        super().__init__(parent or host)
+        self.initial = deepcopy(spec),name
         self.host = host
         self.view = host.map_view
         self.spec = spec
@@ -100,9 +108,13 @@ class LayoutDialog(QDialog):
         """)
         left.addWidget(self.tabs)
         form = self.tab('画幅')
-        self.choice(form,'导出范围',spec,'scope',('当前视口','全世界'),('viewport','world'))
+        self.name = QLineEdit(name)
+        self.name.setMaxLength(180)
+        form.addRow('作品名称',self.name)
+        form.addRow('地图主题',QLabel(self.view.theme.name))
+        scope_controls(form,self,self.view,spec,lambda:self.set_field(spec,'scope',spec.scope))
         self.choice(form,'版式',spec,'orientation',('自动适应','横向','纵向'))
-        self.number(form,'输出宽度',spec,'width',640,8192,100)
+        resolution(form,spec.width,lambda n:self.set_field(spec,'width',n))
         self.number(form,'外部留白',spec,'margin',0,200,2)
         self.check(form,'作品背景',spec,'paper')
         self.color(form,'背景颜色',spec,'background')
@@ -118,7 +130,7 @@ class LayoutDialog(QDialog):
         lat = QDoubleSpinBox()
         lat.setRange(-89.99,89.99)
         lat.setSuffix('°')
-        lat.setValue(-source_rect(self.view,spec.scope).center().y() if spec.latitude is None else spec.latitude)
+        lat.setValue(-source_rect(self.view,spec.scope,spec.bounds).center().y() if spec.latitude is None else spec.latitude)
         lat.setEnabled(not auto_lat.isChecked())
         def set_lat():
             lat.setEnabled(not auto_lat.isChecked())
@@ -170,9 +182,9 @@ class LayoutDialog(QDialog):
         self.export.setStyleSheet('background:#e6bc68;color:#192432;font-weight:bold;padding:9px;')
         self.export.clicked.connect(self.write)
         left.addWidget(self.export)
-        done = QPushButton('保留设置并关闭')
+        done = QPushButton('保存作品配置到项目')
         done.setAutoDefault(False)
-        done.clicked.connect(self.accept)
+        done.clicked.connect(self.save_record)
         left.addWidget(done)
         self.preview = QLabel()
         self.preview.setAlignment(Qt.AlignCenter)
@@ -180,6 +192,31 @@ class LayoutDialog(QDialog):
         self.preview.setStyleSheet('background:#141b23;padding:12px')
         outer.addWidget(self.preview,1)
         self.queue()
+
+    def save_record(self):
+        if not self.update_page():
+            return
+        project = self.host.editor.project
+        self.record = dict(name=self.name.text().strip(),display=capture(self.host),layout=freeze(self.spec,self.rect))
+        try:
+            validate({'works':{'0'*32:self.record}},project.countries,project.factions)
+            if len(project.works)>=256 and not getattr(self,'existing',False):
+                raise ValueError('每个项目最多保存 256 套作品')
+        except ValueError as exc:
+            QMessageBox.warning(self,'无法保存',str(exc))
+            return
+        self.accept()
+
+    def reject(self):
+        if (self.spec,self.name.text())!=self.initial or getattr(self,'changed_display',False):
+            choice = QMessageBox.question(self,'尚未保存作品','将修改保留到项目中？',
+                    QMessageBox.Save|QMessageBox.Discard|QMessageBox.Cancel,QMessageBox.Cancel)
+            if choice==QMessageBox.Save:
+                self.save_record()
+                return
+            if choice!=QMessageBox.Discard:
+                return
+        super().reject()
 
     def tab(self,name):
         area = QScrollArea()
@@ -279,15 +316,18 @@ class LayoutDialog(QDialog):
         self.timer.stop()
         try:
             if self.base is None:
-                self.rect = source_rect(self.view,self.spec.scope)
+                self.rect = source_rect(self.view,self.spec.scope,self.spec.bounds)
                 self.catalog = entries(self.view,self.rect)
                 self.refresh_items()
-                preview_width = max(64,min(1360,int(1800*self.rect.width()/self.rect.height())))
-                self.base = render_map(self.view,self.rect,preview_width)
+                if self.rect.isEmpty():
+                    raise ValueError('视口超出地图边界')
+                preview_width = max(1,min(1360,int(1800*self.rect.width()/self.rect.height())))
+                _,zoom = print_camera(self.view,self.rect,'custom')
+                self.base = render_map(self.view,self.rect,preview_width,plan={'zoom':zoom})
             self.sheet = compose(self.view,self.spec,self.rect,self.catalog,self.base)
             self.rescale()
-            height = round(self.sheet.height()*self.spec.width/self.sheet.width())
-            self.status.setText(f'约 {self.spec.width} × {height} px · {self.view.theme.name} · 导出时重新绘制')
+            size = page_plan(self.view,self.spec,self.rect,self.catalog).size
+            self.status.setText(estimate(size))
             self.export.setEnabled(True)
             return True
         except (OSError,ValueError,RuntimeError,MemoryError) as exc:
@@ -309,5 +349,5 @@ class LayoutDialog(QDialog):
             self.rescale()
 
     def write(self):
-        if self.update_page() and save_work(self.host,self.spec,self.rect,self.catalog):
+        if self.update_page() and export_png(self.host,self.rect,self.spec.width,self.spec,self):
             self.status.setText('作品 PNG 已保存')

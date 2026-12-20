@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QColor,QImage,QPainter,QPen,QTransform
 
 from .political_view import border_pen,paint_text_ink,paint_fixed_label
@@ -13,25 +13,7 @@ from .faction_map import label_weight
 from .city_view import city_lod_visible, reserve_fixed, reserve_word
 
 
-def render_map(view,source,width=2400):
-    if view._painting:
-        raise ValueError('请先完成当前笔划再导出')
-    if not isinstance(width,int) or not 64<=width<=8192 or source.width()<=0 or source.height()<=0:
-        raise ValueError('导出宽度须为64至8192像素，范围须有效')
-    references = getattr(view, 'references', None)
-    if references and references.layers:
-        references.sync(references.layers, reload=True)
-        unavailable = [layer.name for layer in references.layers if layer.visible and layer.transform
-                       and layer.layer_id not in references.items]
-        if unavailable:
-            raise ValueError('参考图片缺失或不可用，未导出；请重新定位图片或隐藏该层：' + '、'.join(unavailable))
-    scale=width/source.width()
-    height=max(1,round(source.height()*scale))
-    if width*height>33554432:
-        raise ValueError('图片尺寸过大，请降低导出宽度')
-    image=QImage(width,height,QImage.Format.Format_ARGB32)
-    if image.isNull(): raise ValueError('无法分配导出图像内存')
-    image.fill(view.backgroundBrush().color())
+def set_metadata(image,view):
     project = view.political.project
     if project is not None:
         reference = project.dataset
@@ -41,15 +23,76 @@ def render_map(view,source,width=2400):
         image.setText('Source', reference.source)
         if getattr(reference, 'license', None):
             image.setText('License', reference.license)
+
+
+def prepare_labels(view, source, width, height, zoom=None):
+    """One output-space placement pass shared by all strips."""
+    from .map_view import WORLD_RECT
+    scale = height/source.height() if height>width else width/source.width()
+    transform = QTransform(scale,0,0,scale,-source.left()*scale,-source.top()*scale)
+    fixed, words, cities, reserved = [], [], [], []
+    overlay = view.political
+    city = view.city_overlay
+    visible = city_lod_visible(source.width()) and city.project is not None and city.records
+    reserve = visible and city.names
+    if overlay.labels_visible():
+        band = overlay.label_band()
+        if band == 'fixed':
+            visible_scale = (zoom or view.transform().m11()) if source != WORLD_RECT else min(scale,12.)
+            for label in overlay.fixed_labels():
+                if not source.intersects(label.path.boundingRect().translated(label.anchor)):
+                    continue
+                fixed.append((label,label_weight(label.layout_kind,visible_scale,label.fade_at)))
+                if reserve:
+                    reserve_fixed(reserved,label,transform,visible_scale,export=True)
+        else:
+            words = list(overlay.layout_labels(source,scale,width,height,band=band))
+            if reserve:
+                for placement in words:
+                    reserve_word(reserved,placement,placement.pixel_center)
+    if visible and (city.markers or city.names):
+        cities = city.layout(transform,QRectF(0,0,width,height),scale,False,reserved)
+    return fixed, words, cities
+
+
+def render_map(view,source,width=2400,*,offset=0,rows=None,plan=None):
+    extent = QRectF(source)
+    if plan is None:
+        plan = {}
+    if view._painting:
+        raise ValueError('请先完成当前笔划再导出')
+    if not isinstance(width,int) or not 1<=width<=16384 or source.width()<=0 or source.height()<=0:
+        raise ValueError('导出宽度须为1至16384像素，范围须有效')
+    references = getattr(view, 'references', None)
+    if references and references.layers and 'references' not in plan:
+        plan['references'] = True
+        references.sync(references.layers, reload=True)
+        unavailable = [layer.name for layer in references.layers if layer.visible and layer.transform
+                       and layer.layer_id not in references.items]
+        if unavailable:
+            raise ValueError('参考图片缺失或不可用，未导出；请重新定位图片或隐藏该层：' + '、'.join(unavailable))
+    scale=width/source.width()
+    height=plan.get("height",max(1,round(source.height()*scale)))
+    if height>width and "height" in plan:
+        scale = height/source.height()
+    rows = height if rows is None else rows
+    if height>16384 or offset<0 or rows<1 or offset+rows>height or width*rows>33554432:
+        raise ValueError('图片尺寸过大，请降低导出宽度')
+    source=QRectF(extent.x(),extent.y()+offset/scale,extent.width(),rows/scale)
+    image=QImage(width,rows,QImage.Format.Format_ARGB32)
+    if image.isNull(): raise ValueError('无法分配导出图像内存')
+    image.fill(view.backgroundBrush().color())
+    set_metadata(image,view)
     painter=QPainter(image)
     try:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setTransform(QTransform(scale,0,0,scale,-source.left()*scale,-source.top()*scale))
+        painter.setTransform(QTransform(scale,0,0,scale,-source.left()*scale,-extent.top()*scale-offset))
         view.ocean.export(painter, source, width)
         detail = getattr(view, 'lod', None)
         lod_active = bool(detail and detail.active())
         context = view.context
-        context.sync()
+        if not plan.get("synced"):
+            context.sync()
         if context.custom_active:
             base = view.layers.get('ADM0')
             if base and base.visible and not lod_active:
@@ -64,7 +107,8 @@ def render_map(view,source,width=2400):
                 references.paint(painter, 'above')
             context.paint(painter, 'modern', outlines=True, source=source)
         if lod_active:
-            detail.sync()
+            if not plan.get("synced"):
+                detail.sync()
             detail.paint(painter, source=source)
         political=view.political_appearance()
         references = getattr(view, 'references', None)
@@ -99,14 +143,16 @@ def render_map(view,source,width=2400):
         if lod_active:
             detail.paint(painter, countries=True, source=source)
         if political and overlay.active():
-            overlay.sync()
-            view.sync_regions()
+            if not plan.get("synced"):
+                overlay.sync()
+                view.sync_regions()
             painter.setPen(Qt.PenStyle.NoPen)
             for cid,path in ({} if lod_active else overlay.paths).items():
                 if not source.intersects(path.boundingRect()): continue
                 painter.setBrush(QColor(overlay.project.map_color(cid,view.display_mode=='faction')))
                 painter.drawPath(path)
-        view.tile_engine.shade.export(painter, source, scale)
+        plan["synced"] = True
+        view.tile_engine.shade.export(painter, extent, scale, source)
         view.terrain.export(painter, source, width)
         view.hydro.export(painter, source, width)
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -125,39 +171,24 @@ def render_map(view,source,width=2400):
             references.paint(painter, 'above')
         if not context.custom_active:
             context.paint(painter, 'historical', source=source)
-        from .map_view import WORLD_RECT
-        city_transform = QTransform(scale,0,0,scale,-source.left()*scale,-source.top()*scale)
-        reserved = []
-        show_cities = city_lod_visible(source.width())
-        reserve_names = show_cities and view.city_overlay.names and bool(view.city_overlay.records)
-        # Names follow the independent strategic scale policy in every map mode.
-        if overlay.labels_visible():
-            band=overlay.label_band()
-            if band=='fixed':
-                visible_scale = view.transform().m11() if source != WORLD_RECT else min(scale,12.)
-                for label in overlay.fixed_labels():
-                    bounds=label.path.boundingRect().translated(label.anchor)
-                    if not source.intersects(bounds): continue
-                    painter.save()
-                    weight = label_weight(label.layout_kind,visible_scale,label.fade_at)
-                    if reserve_names:
-                        reserve_fixed(reserved,label,city_transform,visible_scale,export=True)
-                    painter.setOpacity(weight)
-                    painter.translate(label.anchor)
-                    paint_fixed_label(painter,label.path,label.geo_height,scale,for_export=True)
-                    painter.restore()
-            else:
-                placements=overlay.layout_labels(source,scale,width,height,band=band)
-                painter.resetTransform()
-                for placement in placements:
-                    painter.save()
-                    if reserve_names:
-                        reserve_word(reserved,placement,placement.pixel_center)
-                    painter.translate(placement.pixel_center)
-                    paint_text_ink(painter, placement.path)
-                    painter.restore()
-        if show_cities:
-            view.city_overlay.export(painter,city_transform,width,height,reserved,scale)
+        if "labels" not in plan:
+            plan["labels"] = prepare_labels(view, extent, width, height, plan.get("zoom"))
+        fixed, words, cities = plan["labels"]
+        for label, weight in fixed:
+            painter.save()
+            painter.setOpacity(weight)
+            painter.translate(label.anchor)
+            paint_fixed_label(painter,label.path,label.geo_height,scale,for_export=True)
+            painter.restore()
+        painter.resetTransform()
+        painter.translate(0,-offset)
+        for placement in words:
+            painter.save()
+            painter.translate(placement.pixel_center)
+            paint_text_ink(painter,placement.path)
+            painter.restore()
+        if cities:
+            view.city_overlay.draw(painter,cities)
     finally:
         painter.end()
     return image

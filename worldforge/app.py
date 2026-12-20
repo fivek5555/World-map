@@ -161,6 +161,11 @@ class MainWindow(FreehandMixin, BatchMixin, ExtractionMixin, RegionMixin, Refere
         self.close()
 
     def closeEvent(self, event):
+        progress = getattr(self,"_active_export",None)
+        if progress is not None:
+            progress.reject()
+            event.ignore()
+            return
         workers=[w for w in getattr(self,'_batch_workers',()) if w.isRunning()]
         if workers:
             for worker in workers: worker.cancelled.set()

@@ -66,6 +66,9 @@ class EditingMixin(VisualizationMixin):
 
     def _refresh_editor_ui(self):
         ready=self._is_editor_ready()
+        if self._is_map_ready():
+            from .work_settings import bind
+            bind(self)
         self.country_panel.refresh(self.editor,ready,len(self.map_view.selected_ids))
         if hasattr(self,'city_dock'):
             self.city_dock.refresh(ready)
@@ -95,7 +98,7 @@ class EditingMixin(VisualizationMixin):
             title+=f" — {self.container_path.name}"
         if self.editor.dirty or any(ws.editor.dirty for key,ws in getattr(self,'geographies',{}).items() if key!=getattr(self,'active_geography',None)):
             title+=" *"
-        self.setWindowTitle(title + " · 地图作品试用版")
+        self.setWindowTitle(title + " · 超高清创作试用版")
 
     def _apply_edit(self,event):
         if event.art_only:

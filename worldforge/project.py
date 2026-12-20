@@ -67,6 +67,9 @@ class Project:
     cities: dict[str, City] = field(default_factory=dict)
     capitals: dict[str, str] = field(default_factory=dict)
 
+    display: dict | None = None
+    works: dict = field(default_factory=dict)
+
     def map_color(self, country_id, faction_mode=False):
         if country_id is None:
             return "#a8a092"
