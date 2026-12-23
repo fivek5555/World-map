@@ -37,7 +37,9 @@ class CityDock(QDockWidget):
         self.summary = QLabel()
         self.rows = QListWidget()
         self.rows.setUniformItemSizes(True)
-        self.rows.setToolTip('双击定位到地图。现实城市需加入项目后才会保存。')
+        self.rows.setToolTip('双击定位到地图，右键项目城市查看城市情报卡片。现实城市需加入项目后才会保存。')
+        self.rows.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.rows.customContextMenuRequested.connect(self._on_city_context_menu)
         self.info = QLabel()
         self.hint = QLabel()
         for label in (self.summary,self.info,self.hint):
@@ -58,6 +60,11 @@ class CityDock(QDockWidget):
             self.buttons[key] = button
             grid.addWidget(button,i//2,i%2)
             button.clicked.connect(lambda checked=False,k=key:self.run(k))
+        lore_btn = QPushButton('城市档案')
+        lore_btn.setToolTip('打开当前项目城市的世界观档案（仅支持已加入项目的城市）')
+        self.buttons['lore'] = lore_btn
+        grid.addWidget(lore_btn,4,0,1,2)
+        lore_btn.clicked.connect(lambda checked=False:self.run('lore'))
         col.addWidget(self.hint)
         self.scope.currentIndexChanged.connect(self.rebuild)
         self.search.textChanged.connect(self.rebuild)
@@ -134,6 +141,16 @@ class CityDock(QDockWidget):
         item = self.rows.currentItem()
         return item.data(ROLE) if item else None
 
+    def _on_city_context_menu(self, pos):
+        item = self.rows.itemAt(pos)
+        if item is None or not self.host._is_editor_ready() or self.host.editor.stroke_active:
+            return
+        cid = item.data(ROLE)
+        if cid in self.host.editor.project.cities:
+            self.host.open_city_card(cid, self.rows.viewport().mapToGlobal(pos))
+        elif cid:
+            self.host.statusBar().showMessage('该现实底库城市尚未加入项目，加入项目后可查看城市情报卡片', 2800)
+
     def current(self):
         key = self.current_key()
         return self.host.editor.project.cities.get(key) or (self.book.by_id.get(key) if self.book else None)
@@ -198,7 +215,7 @@ class CityDock(QDockWidget):
         key = self.current_key()
         c = self.current()
         saved = key in p.cities
-        for k in ('move','rename','delete'):
+        for k in ('move','rename','delete','lore'):
             self.buttons[k].setEnabled(saved)
         self.buttons['add'].setEnabled(bool(c and not saved))
         self.buttons['locate'].setEnabled(bool(c))
@@ -251,6 +268,10 @@ class CityDock(QDockWidget):
             self.hint.setText(('移动“'+c.name+'”' if action=='move' else '新建城市')+'，请点击地图指定位置，Esc 取消。')
             return
         if not c:
+            return
+        if action=='lore':
+            if key in p.cities:
+                self.host.open_lore_window('city', key)
             return
         if action=='locate':
             self.activate_tool()

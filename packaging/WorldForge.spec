@@ -2,7 +2,7 @@
 from pathlib import Path
 root = Path(SPECPATH).parent
 a = Analysis([str(root/'main.py')], pathex=[str(root)], binaries=[], datas=[],
-             hiddenimports=['worldforge.export_worker','pyproj','shapefile','cv2','numpy','shapely'],
+             hiddenimports=['worldforge.export_worker','worldforge.lore','worldforge.lore_ui','pyproj','shapefile','cv2','numpy','shapely'],
              excludes=['PySide6.QtWebEngineCore','PySide6.QtWebEngineWidgets','tkinter','unittest.test'],
              noarchive=False)
 pyz = PYZ(a.pure)

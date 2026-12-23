@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from .emblem import Emblem, MAX_TOTAL, validate as validate_emblem
 from .cities import City, CityEditing
+from .lore import LORE_COMMAND_KINDS, LoreArchive, LoreEditing, total_portrait_bytes
 from .regions import Region, dataset_key, validate_regions
 from .loader import ADM1_SHA256
 from .historical import HistoricalRef
@@ -69,6 +70,7 @@ class Project:
 
     display: dict | None = None
     works: dict = field(default_factory=dict)
+    lore: LoreArchive = field(default_factory=LoreArchive)
 
     def map_color(self, country_id, faction_mode=False):
         if country_id is None:
@@ -90,14 +92,15 @@ class Change:
     city_ids: frozenset[str] = frozenset()
     cities_only: bool = False
     art_only: bool = False
+    lore_only: bool = False
 
 
 @dataclass(frozen=True)
 class Command:
     kind: str
     key: str
-    before: Country | Faction | City | Region | str | tuple[ReferenceLayer, ...] | None
-    after: Country | Faction | City | Region | str | tuple[ReferenceLayer, ...] | None
+    before: object
+    after: object
 
 
 @dataclass(frozen=True)
@@ -117,7 +120,7 @@ class Stroke:
     seen: set[str] = field(default_factory=set)
 
 
-class Editor(CityEditing):
+class Editor(LoreEditing, CityEditing):
     def __init__(self, project: Project, feature_ids):
         self.project = project
         self.feature_ids = frozenset(feature_ids)
@@ -162,15 +165,16 @@ class Editor(CityEditing):
             raise ValueError("架空国家不存在")
         self.project.current_country_id = country_id
 
-    def _check_emblem(self, art, previous=None):
+    def _check_emblem(self, art, previous=None, *, exclude_person_id=None):
         if art is None:
             return
         validate_emblem(art)
         p = self.project
         size = sum(len(c.emblem.data) for table in (p.countries, p.factions)
                    for c in table.values() if c is not previous and c.emblem)
+        size += total_portrait_bytes(p.lore, exclude_person_id=exclude_person_id)
         if size + len(art.data) > MAX_TOTAL:
-            raise ValueError('国旗与徽章编码合计不能超过 64 MiB')
+            raise ValueError('国旗、徽章与人物肖像编码合计不能超过 64 MiB')
 
     def create_country(self, name, color, *, emblem=None):
         self._ensure_idle()
@@ -225,9 +229,12 @@ class Editor(CityEditing):
         return self._execute(CommandGroup(tuple(commands), '调整阵营成员'))
 
     def delete_faction(self, fid):
+        self._ensure_idle()
+        faction = self.project.factions[fid]
         commands = [Command('country', c.country_id, c, replace(c, faction_id=None))
                     for c in self.project.countries.values() if c.faction_id == fid]
-        commands.append(Command('faction', fid, self.project.factions[fid], None))
+        commands.extend(self._lore_commands_for_deleted_faction(fid))
+        commands.append(Command('faction', fid, faction, None))
         return self._execute(CommandGroup(tuple(commands), '解散阵营'))
 
     def create_region(self, name, members, description=''):
@@ -296,8 +303,12 @@ class Editor(CityEditing):
         self._ensure_idle()
         if country_id not in self.project.countries:
             raise ValueError("架空国家不存在")
-        commands = tuple(Command("owner", fid, country_id, None) for fid, owner in sorted(self.project.ownership.items())
-                         if owner == country_id) + (Command("country", country_id, self.project.countries[country_id], None),)
+        commands = (
+            tuple(Command("owner", fid, country_id, None) for fid, owner in sorted(self.project.ownership.items())
+                  if owner == country_id)
+            + self._lore_commands_for_deleted_country(country_id)
+            + (Command("country", country_id, self.project.countries[country_id], None),)
+        )
         current = self.project.current_country_id
         return self._execute(CommandGroup(commands, "删除国家", True, current, None if current == country_id else current))
 
@@ -340,19 +351,35 @@ class Editor(CityEditing):
         if isinstance(command, CommandGroup):
             affected = set()
             city_ids = set()
-            cities_only = True
+            has_city = False
+            has_art = False
+            has_lore = False
+            has_other = False
             countries_changed = False
             geometry_changed = False
             for child in command.commands if forward else reversed(command.commands):
                 event = self._apply(child, forward)
                 affected.update(event.feature_ids)
                 city_ids.update(event.city_ids)
-                cities_only &= event.cities_only
                 countries_changed |= event.countries_changed
                 geometry_changed |= event.geometry_changed
+                if event.cities_only:
+                    has_city = True
+                elif event.art_only:
+                    has_art = True
+                elif event.lore_only:
+                    has_lore = True
+                else:
+                    has_other = True
             if command.restore_current:
                 self.project.current_country_id = command.current_after if forward else command.current_before
-            return Change(frozenset(affected), countries_changed, geometry_changed, frozenset(city_ids), cities_only)
+            lore_only = has_lore and not (has_city or has_art or has_other)
+            cities_only = has_city and not (has_art or has_other)
+            art_only = has_art and not (has_city or has_other)
+            return Change(frozenset(affected), countries_changed, geometry_changed,
+                          frozenset(city_ids), cities_only, art_only, lore_only)
+        if command.kind in LORE_COMMAND_KINDS:
+            return self._apply_lore_command(command, forward)
         value = command.after if forward else command.before
         if command.kind in ('flag', 'badge'):
             table = self.project.factions if command.kind == 'badge' else self.project.countries
@@ -421,11 +448,13 @@ class Editor(CityEditing):
         self._ensure_idle()
         if isinstance(command,Command) and command.kind in ('city','capital') and command.before==command.after:
             return Change(cities_only=True)
+        if isinstance(command, Command) and command.kind in LORE_COMMAND_KINDS and command.before == command.after:
+            return Change(lore_only=True)
         if (isinstance(command, CommandGroup) and not command.commands or
                 isinstance(command, Command) and command.before == command.after):
             return Change()
         event = self._apply(command, True)
-        if not event.art_only and (self.project.capitals or (event.geometry_changed and self.project.cities)):
+        if not event.art_only and not event.lore_only and (self.project.capitals or (event.geometry_changed and self.project.cities)):
             steps = [command]
             affected = set(event.city_ids)
             try:

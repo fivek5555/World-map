@@ -150,7 +150,7 @@ def new_project(source,features,path,verified_input=None):
     meta=HistoricalMetadata(key,ref.name,0,'user-cow','user-polygons',ref.source,ref.license,True,status='experimental')
     return Project(ref,dict(source.countries),dict(source.ownership),source.current_country_id,meta,
         list(source.reference_layers),{rid:replace(r,dataset_id=key) for rid,r in source.regions.items()},base.features,dict(source.context_visibility),base,dict(source.factions),
-        dict(source.cities),dict(source.capitals),source.display,dict(source.works))
+        dict(source.cities),dict(source.capitals),source.display,dict(source.works),lore=source.lore.clone())
 
 def encode(project):
     from .storage import _validate_payload,_canonical

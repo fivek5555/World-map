@@ -25,21 +25,25 @@ class FactionDock(QDockWidget):
         grid = QGridLayout()
         layout.addLayout(grid)
         self.controls = []
-        for i,(title,operation) in enumerate([('创建阵营',self.create), ('编辑阵营',self.edit), ('解散',self.remove)]):
+        for i,(title,operation) in enumerate([('创建阵营',self.create), ('编辑阵营',self.edit), ('阵营档案',self.open_lore), ('解散',self.remove)]):
             button = QPushButton(title)
             button.clicked.connect(lambda checked=False, op=operation:self.run(op))
             self.controls.append(button)
-            grid.addWidget(button,0,i)
+            grid.addWidget(button,i//2,i%2)
         self.groups.itemDoubleClicked.connect(lambda _: self.controls[1].click())
         self.groups.setIconSize(ICON_SIZE)
+        self.groups.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.groups.customContextMenuRequested.connect(self._on_group_context_menu)
         self.stats = QLabel()
         self.stats.setWordWrap(True)
         layout.addWidget(self.stats)
         self.members = QListWidget()
         self.members.setIconSize(ICON_SIZE)
         self.members.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.members.setToolTip('Ctrl 或 Shift 多选成员国，双击设为当前编辑国家')
+        self.members.setToolTip('Ctrl 或 Shift 多选成员国，双击设为当前编辑国家，右键查看国家情报卡片')
         self.members.itemDoubleClicked.connect(self.activate)
+        self.members.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.members.customContextMenuRequested.connect(self._on_member_context_menu)
         layout.addWidget(self.members, 3)
         self.leave = QPushButton('移出选中成员')
         self.leave.clicked.connect(lambda:self.run(self.detach))
@@ -154,6 +158,26 @@ class FactionDock(QDockWidget):
     def edit(self, ed):
         if self.current():
             edit_identity(self.host, self.current(), faction=True)
+
+    def open_lore(self, ed):
+        if self.current():
+            self.host.open_lore_window('faction', self.current())
+
+    def _on_group_context_menu(self, pos):
+        item = self.groups.itemAt(pos)
+        if item is None:
+            return
+        fid = item.data(ROLE)
+        if fid and self.host._is_editor_ready() and not self.host.editor.stroke_active:
+            self.host.open_faction_card(fid, self.groups.viewport().mapToGlobal(pos))
+
+    def _on_member_context_menu(self, pos):
+        item = self.members.itemAt(pos)
+        if item is None:
+            return
+        cid = item.data(ROLE)
+        if cid and self.host._is_editor_ready() and not self.host.editor.stroke_active:
+            self.host.open_country_card(cid, self.members.viewport().mapToGlobal(pos))
 
     def remove(self, ed):
         fid = self.current()

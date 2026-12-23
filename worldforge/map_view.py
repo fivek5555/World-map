@@ -55,6 +55,8 @@ class MapLayer:
 class MapView(QGraphicsView):
     selection_changed = Signal(object)
     feature_clicked = Signal(object)
+    feature_right_clicked = Signal(object, object)
+    city_right_clicked = Signal(str, object)
     city_clicked = Signal(object)
     city_cancelled = Signal()
     pointer_moved = Signal(object)
@@ -86,6 +88,7 @@ class MapView(QGraphicsView):
         self._zoom = 1.0
         self._initial_fit = False
         self._press_position = None
+        self._right_press_position = None
         self._dragged = False
         self.selected_id: str | None = None
         self.selected_ids: set[str] = set()
@@ -748,6 +751,7 @@ class MapView(QGraphicsView):
         self.pan_cache.end_overlay(update=False)
         self._end_render_interaction()
         self._press_position = None
+        self._right_press_position = None
         if tool == 'city' or self.tool == 'city':
             self.city_overlay.invalidate()
         self.tool = tool
@@ -760,6 +764,7 @@ class MapView(QGraphicsView):
             self._stroke_position = None
             self._stroke_seen.clear()
             self._press_position = None
+            self._right_press_position = None
             self.clear_stroke_preview()
             self.stroke_cancelled.emit()
 
@@ -798,11 +803,20 @@ class MapView(QGraphicsView):
         if event.button() == Qt.MouseButton.MiddleButton or (event.button() == Qt.MouseButton.LeftButton and self._space_down):
             self.cancel_stroke()
             self._press_position = None
+            self._right_press_position = None
             self._pan_position = event.position().toPoint()
             self._pan_button = event.button()
             event.accept()
             return
+        if event.button() == Qt.MouseButton.RightButton:
+            if not self._painting and self._pan_position is None:
+                self._right_press_position = event.position().toPoint()
+            else:
+                self._right_press_position = None
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton:
+            self._right_press_position = None
             self._press_position = event.position().toPoint()
             self._dragged = False
             if self.tool == 'city':
@@ -849,6 +863,21 @@ class MapView(QGraphicsView):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.RightButton:
+            press = self._right_press_position
+            self._right_press_position = None
+            if (press is not None and not self._painting and self._pan_position is None
+                    and (event.position().toPoint() - press).manhattanLength() < QApplication.startDragDistance()):
+                global_pos = event.globalPosition().toPoint()
+                project = getattr(self.political, 'project', None)
+                hit_city = self.city_overlay.hit(event.position()) if hasattr(self, 'city_overlay') else None
+                if hit_city and project is not None and hit_city in project.cities:
+                    self.city_right_clicked.emit(hit_city, global_pos)
+                else:
+                    feature = self.feature_at(self.mapToScene(event.position().toPoint()))
+                    self.feature_right_clicked.emit(feature, global_pos)
+            event.accept()
+            return
         if self._pan_position is not None and event.button() == self._pan_button:
             self._pan_position = self._pan_button = None
             self.pan_cache.end()
@@ -897,7 +926,7 @@ class MapView(QGraphicsView):
                 return
             self.pan_cache.end()
             self._end_render_interaction()
-            self._pan_position = self._pan_button = self._press_position = None
+            self._pan_position = self._pan_button = self._press_position = self._right_press_position = None
             self.cancel_stroke()
             self.select_feature(None)
             event.accept()
@@ -919,7 +948,7 @@ class MapView(QGraphicsView):
         self._end_render_interaction()
         self.cancel_stroke()
         self._space_down = False
-        self._pan_position = self._pan_button = self._press_position = None
+        self._pan_position = self._pan_button = self._press_position = self._right_press_position = None
         super().focusOutEvent(event)
 
     def closeEvent(self, event):

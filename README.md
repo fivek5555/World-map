@@ -1,4 +1,21 @@
-# WorldForge v1.0.1　界面精简与体验优化
+# WorldForge v1.1.0　架空历史世界观档案系统与情报卡片
+
+基于 `v1.0.1-cityfix`（提交 `3e7a3a5d84217a593b89261ba0e6d1d4f3f3d144`）在独立分支 `feat/worldforge-v110-worldbuilding` 开发，2026-12-23 经 Anno 实机试用确认并批准正式归档与发布 Windows x64 发行版。
+
+**[下载 v1.1.0 正式版](https://github.com/fivek5555/World-map/releases/tag/v1.1.0)** · [安装包](https://github.com/fivek5555/World-map/releases/download/v1.1.0/WorldForge-v1.1.0-Windows-x64-Setup.exe) · [便携版](https://github.com/fivek5555/World-map/releases/download/v1.1.0/WorldForge-v1.1.0-Windows-x64-Portable.zip) · [SHA-256 校验清单](https://github.com/fivek5555/World-map/releases/download/v1.1.0/SHA256SUMS.txt)
+
+安装包及程序未进行代码签名。请从本仓库 Release 下载并核对 SHA-256。源码开发请双击根目录 `start_worldforge.cmd`（调用独立 `.venv`）。
+
+- **世界观档案**　顶部工具栏新增「世界观」按钮，打开独立非模态档案窗口，覆盖世界总览、国家档案、阵营档案、人物与领导人任期（支持可选 PNG 肖像及同国多现任）、历史年表（多实体关联与地图定位）及项目城市档案，支持全局搜索与导出 Markdown 设定集。右侧国家、阵营、城市面板同步提供快捷档案入口。
+- **右键 HOI4 风格情报卡片**　在地图画布右键已归属国家或项目城市，或在右侧国家、阵营、城市面板右键条目，弹出单实例国家/阵营/城市情报卡片并支持点击互切与顶栏 `←` 返回；展示领导人肖像（悬停底部可快速上传/清除肖像）、多现任切换、首屏折叠简介与直露年表、阵营成员国旗墙及城市沿革。
+- **草稿保护与撤销闭环**　所有世界观修改共用主项目撤销/重做栈（`Ctrl+Z` / `Ctrl+Y`）与脏状态；删除国家、阵营、城市或人物时自动清理关联档案与引用，一次撤销即可完整恢复；在保存、另存为、新建/打开项目及主窗口直接点 `×` 退出前均自动检测未应用草稿。
+- **性能与渲染隔离**　纯世界观编辑走 `lore_only` 快速分支，不触发地图瓦片重建、政治几何并集或国名/城市重排；继续保持 512 像素瓦片、192 MiB 总缓存预算与最高 16K PNG 导出管线不变。
+- **存档兼容**　兼容 schema 1–7（含普通项目首次手绘切割升级 COW 工作区继承世界观数据）。旧存档正常打开视为空档案；未填写世界观内容时不写出额外字段。**注意**：含非空世界观字段的新存档在 v1.0.1 及更早版本上会因旧版严格字段校验无法打开，编辑已有项目建议先另存副本。
+- **说明与资料**　[v1.1.0 世界观档案说明与数据结构约束](docs/WORLDBUILDING_v1.1.0.md) · [快速开始](docs/quick.html) · [中文手册](docs/manual.html) · [Windows x64 复建指南](packaging/README.md)。本地演示存档保留于 `work/examples/`，不纳入源码归档。
+
+以下为历史归档版本说明。
+
+## WorldForge v1.0.1　界面精简与体验优化
 
 从 v1.0.0 正式标签独立开发，2026-12-20 经 Anno 实际试用确认并批准本地归档。同日海岸线修正版经用户验收，作为 `v1.0.1-coastfix` 本地开发基线。双击本机 `release/CoastFix/WorldForge/WorldForge.exe`，或使用根目录 `start_worldforge.cmd` 从独立 .venv 启动。已验收的独立程序无需安装，保留同级 _internal。可打开 [本地前后对照](release/对照/index.html) 比较原界面精简效果。
 

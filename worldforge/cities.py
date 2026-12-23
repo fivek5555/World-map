@@ -110,8 +110,12 @@ class CityEditing:
         return self._execute(Command('city',key,old,city))
 
     def delete_city(self, key):
-        from .project import Command
-        return self._execute(Command('city',key,self.project.cities[key],None))
+        from .project import Command, CommandGroup
+        old = self.project.cities[key]
+        lore_cmds = self._lore_commands_for_deleted_city(key) if hasattr(self, '_lore_commands_for_deleted_city') else ()
+        if lore_cmds:
+            return self._execute(CommandGroup((Command('city', key, old, None), *lore_cmds), '删除城市'))
+        return self._execute(Command('city', key, old, None))
 
     def set_capital(self, owner, key):
         from .project import Command

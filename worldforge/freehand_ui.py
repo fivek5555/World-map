@@ -123,11 +123,13 @@ class FreehandMixin(UnifiedMixin):
         self._close_freehand()
         super()._tool_changed()
 
-    def save_project(self,path=None,*,save_as=False):
+    def save_project(self,path=None,*,save_as=False,_drafts_checked=False):
+        if not _drafts_checked and not self._resolve_lore_drafts_before_save():
+            return False
         if getattr(self,'container_path',None) is not None or (path is None and len(getattr(self,'geographies',{}))>1):
             from .container_ui import save_container
             return save_container(self,path,save_as)
-        return super().save_project(path,save_as=save_as)
+        return super().save_project(path,save_as=save_as,_drafts_checked=True)
 
     def open_project(self,path=None):
         import json
@@ -305,6 +307,18 @@ class FreehandMixin(UnifiedMixin):
         super().closeEvent(e)
         if e.isAccepted() or getattr(self,'_closing',False):
             if getattr(self,'freehand_dialog',None):self.freehand_dialog.close()
+            if getattr(self,'country_card',None):
+                try:
+                    self.country_card.hide()
+                    self.country_card.close()
+                    self.country_card.deleteLater()
+                except RuntimeError:pass
+                self.country_card=None
+            if getattr(self,'lore_window',None):
+                try:
+                    self.lore_window._skip_close_prompt=True
+                    self.lore_window.close()
+                except RuntimeError:pass
         if e.isAccepted():
             self._close_progress_dialog(self.workspace_progress)
             self.workspace_progress=None;self.workspace_worker=None

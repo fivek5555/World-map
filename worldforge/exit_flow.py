@@ -30,6 +30,9 @@ def save_workspace(window,key):
     ws.path=path;ws.token=token;ws.editor.mark_saved();return True
 
 def confirm_exit(window):
+    if hasattr(window, '_has_lore_unsaved_draft') and window._has_lore_unsaved_draft():
+        if not window._resolve_lore_drafts_before_save():
+            return False
     window._remember_geography()
     dirty=[key for key,ws in window.geographies.items() if ws.editor.dirty]
     if not dirty:return True

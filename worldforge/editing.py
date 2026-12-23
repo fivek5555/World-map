@@ -2,7 +2,7 @@
 from pathlib import Path
 from .runtime import documents
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
@@ -18,16 +18,22 @@ class EditingMixin(VisualizationMixin):
         self.editor=Editor(Project(),())
         self.project_path=None
         self._file_token=None
+        self.lore_window=None
+        self.country_card=None
         self.map_view.set_political_project(self.editor.project)
         self.country_panel=CountryPanel(self)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea,self.country_panel)
         self.country_panel.create_requested.connect(self._create_country_dialog)
         self.country_panel.edit_requested.connect(self._edit_country_dialog)
+        self.country_panel.lore_requested.connect(self._open_current_country_lore)
+        self.country_panel.context_lore_requested.connect(self._country_panel_right_clicked)
         self.country_panel.delete_requested.connect(self.delete_current_country)
         self.country_panel.assign_requested.connect(self.assign_selected)
         self.country_panel.clear_requested.connect(self.clear_selected)
         self.country_panel.current_changed.connect(self._current_country_changed)
         self.country_panel.mode.currentIndexChanged.connect(self._tool_changed)
+        self.map_view.feature_right_clicked.connect(self._map_feature_right_clicked)
+        self.map_view.city_right_clicked.connect(self._map_city_right_clicked)
         self.map_view.stroke_started.connect(self._start_stroke)
         self.map_view.stroke_feature.connect(self._paint_feature)
         self.map_view.stroke_ended.connect(self._end_stroke)
@@ -77,10 +83,13 @@ class EditingMixin(VisualizationMixin):
             action.setEnabled(ready and not self.editor.stroke_active)
         self.export_action.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
         self.works_action.setEnabled(ready and not self.editor.stroke_active)
+        if hasattr(self,'lore_action'):
+            self.lore_action.setEnabled(ready and not self.editor.stroke_active)
         self.display_selector.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
         self._refresh_title()
         self.refresh_references()
         self.refresh_regions()
+        self._refresh_lore_window()
 
     def _refresh_title(self):
         title=f"WorldForge v{__version__}"
@@ -98,7 +107,145 @@ class EditingMixin(VisualizationMixin):
             title+=" *"
         self.setWindowTitle(title)
 
+    def _refresh_lore_window(self):
+        win = getattr(self, 'lore_window', None)
+        if win is not None:
+            try:
+                win.refresh_from_host()
+            except RuntimeError:
+                self.lore_window = None
+        card = getattr(self, 'country_card', None)
+        if card is not None:
+            try:
+                card.refresh_from_host()
+            except RuntimeError:
+                self.country_card = None
+
+    def open_country_card(self, country_id, global_pos=None):
+        from .lore_ui import open_country_card
+        return open_country_card(self, country_id, global_pos)
+
+    def open_faction_card(self, faction_id, global_pos=None):
+        from .lore_ui import open_faction_card
+        return open_faction_card(self, faction_id, global_pos)
+
+    def open_city_card(self, city_id, global_pos=None):
+        from .lore_ui import open_city_card
+        return open_city_card(self, city_id, global_pos)
+
+    def _is_freehand_active(self):
+        dlg = getattr(self, 'freehand_dialog', None)
+        if dlg is not None:
+            try:
+                if dlg.isVisible():
+                    return True
+            except RuntimeError:
+                pass
+        return getattr(self, 'workspace_progress', None) is not None
+
+    def _map_city_right_clicked(self, city_id, global_pos):
+        if not self._is_editor_ready() or self.editor.stroke_active or self._is_freehand_active():
+            return
+        if city_id in self.editor.project.cities:
+            self.open_city_card(city_id, global_pos)
+
+    def _map_feature_right_clicked(self, feature, global_pos):
+        if not self._is_editor_ready() or self.editor.stroke_active or self._is_freehand_active():
+            return
+        owner_id = self.editor.project.ownership.get(feature.feature_id) if feature is not None else None
+        if owner_id and owner_id in self.editor.project.countries:
+            self.open_country_card(owner_id, global_pos)
+            return
+        card = getattr(self, 'country_card', None)
+        if card is not None:
+            try:
+                if card.isVisible():
+                    card.hide()
+            except RuntimeError:
+                self.country_card = None
+        if feature is None:
+            self.statusBar().showMessage('该区域为海洋或地图外无归属区域', 2500)
+        else:
+            self.statusBar().showMessage(f'{feature.name} 当前暂无架空国家归属', 2500)
+
+    def _country_panel_right_clicked(self, country_id, global_pos):
+        if not self._is_editor_ready() or self.editor.stroke_active:
+            return
+        if country_id in self.editor.project.countries:
+            self.open_country_card(country_id, global_pos)
+
+    def open_lore_window(self, section='overview', target_id=None):
+        from .lore_ui import open_lore
+        return open_lore(self, section=section, target_id=target_id)
+
+    def _open_current_country_lore(self):
+        cid = self.editor.project.current_country_id
+        if cid is not None and cid in self.editor.project.countries:
+            self.open_lore_window('country', cid)
+
+    def focus_country_on_map(self, country_id):
+        if not self._is_editor_ready() or country_id not in self.editor.project.countries:
+            return False
+        self.map_view.finish_stroke()
+        self._current_country_changed(country_id)
+        layer = self.map_view.layers.get('ADM1')
+        rects = []
+        if layer:
+            for fid, owner in self.editor.project.ownership.items():
+                if owner == country_id:
+                    for item in layer.items.get(fid, ()):
+                        r = item.path().boundingRect()
+                        if not r.isEmpty():
+                            rects.append(r)
+        if rects:
+            # 防止跨日期变更线的零散飞地把视角拉到全世界：若总宽超 180°，取面积最大地块所在半球簇
+            union = QRectF(rects[0])
+            for r in rects[1:]:
+                union = union.united(r)
+            if union.width() > 180.0:
+                anchor = max(rects, key=lambda r: r.width() * r.height())
+                cluster = [r for r in rects if abs(r.center().x() - anchor.center().x()) <= 120.0]
+                union = QRectF(cluster[0])
+                for r in cluster[1:]:
+                    union = union.united(r)
+            pad_x = max(1.0, union.width() * 0.12)
+            pad_y = max(0.8, union.height() * 0.12)
+            v = self.map_view
+            v.fitInView(union.adjusted(-pad_x, -pad_y, pad_x, pad_y), Qt.AspectRatioMode.KeepAspectRatio)
+            v._zoom = v.lod.effective_scale()
+            v.lod.scale_changed()
+            v.political.update_labels()
+            v.viewport().update()
+        name = self.editor.project.countries[country_id].name
+        self.statusBar().showMessage(f'已选中并定位国家 · {name}' if rects else f'已选中当前国家 · {name}（尚无领土）', 4000)
+        return True
+
+    def focus_city_on_map(self, city_id):
+        if not self._is_editor_ready() or city_id not in self.editor.project.cities:
+            return False
+        self.map_view.finish_stroke()
+        city = self.editor.project.cities[city_id]
+        v = self.map_view
+        v.city_overlay.change(select=True, key=city_id)
+        target = max(v._zoom, min(40.0, v._zoom * 55.0 / max(0.01, v.transform().m11())))
+        v.scale(target / v._zoom, target / v._zoom)
+        v._zoom = target
+        v.centerOn(city.lon, -city.lat)
+        v.lod.scale_changed()
+        v.political.update_labels()
+        v.viewport().update()
+        self.statusBar().showMessage(f'已定位城市 · {city.name} ({city.lon:.4f}°, {city.lat:.4f}°)', 4000)
+        return True
+
     def _apply_edit(self,event):
+        if event.lore_only:
+            # 世界观文本/档案变更严禁触发地图几何、瓦片缓存或国名/城市重排
+            ready = self._is_editor_ready()
+            self.undo_action.setEnabled(ready and self.editor.can_undo)
+            self.redo_action.setEnabled(ready and self.editor.can_redo)
+            self._refresh_title()
+            self._refresh_lore_window()
+            return
         if event.art_only:
             ready = self._is_editor_ready()
             self.country_panel.refresh(self.editor,ready,len(self.map_view.selected_ids))
@@ -107,6 +254,7 @@ class EditingMixin(VisualizationMixin):
             self.undo_action.setEnabled(ready and self.editor.can_undo)
             self.redo_action.setEnabled(ready and self.editor.can_redo)
             self._refresh_title()
+            self._refresh_lore_window()
             return
         if event.city_ids:
             self.map_view.city_overlay.change(event.city_ids)
@@ -117,6 +265,7 @@ class EditingMixin(VisualizationMixin):
             self.redo_action.setEnabled(ready and self.editor.can_redo)
             self._refresh_title()
             self.city_dock.refresh(ready)
+            self._refresh_lore_window()
             return
         self.map_view.refresh_features("ADM1",event.feature_ids)
         self.map_view.set_political_project(self.editor.project)
@@ -221,14 +370,37 @@ class EditingMixin(VisualizationMixin):
         self._apply_edit(self.editor.delete_country(current.country_id))
         return True
 
+    def _has_lore_unsaved_draft(self):
+        win = getattr(self, 'lore_window', None)
+        if win is None:
+            return False
+        try:
+            return bool(win.has_unsaved_draft())
+        except RuntimeError:
+            self.lore_window = None
+            return False
+
+    def _resolve_lore_drafts_before_save(self):
+        win = getattr(self, 'lore_window', None)
+        if win is None:
+            return True
+        try:
+            return bool(win.resolve_unsaved_drafts_for_save(parent=self))
+        except RuntimeError:
+            self.lore_window = None
+            return True
+
     def _confirm_unsaved(self):
+        had_draft = self._has_lore_unsaved_draft()
+        if had_draft and not self._resolve_lore_drafts_before_save():
+            return False
         if not self.editor.dirty:
             return True
         answer=QMessageBox.question(self,"未保存的项目","当前项目有未保存的修改，是否保存？",
             QMessageBox.StandardButton.Save|QMessageBox.StandardButton.Discard|QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel)
         if answer==QMessageBox.StandardButton.Save:
-            return self.save_project()
+            return self.save_project(_drafts_checked=had_draft)
         return answer==QMessageBox.StandardButton.Discard
 
     def new_project(self):
@@ -292,9 +464,11 @@ class EditingMixin(VisualizationMixin):
             self.statusBar().showMessage("备份已恢复；请另存为新的JSON项目")
         return True
 
-    def save_project(self,path=None,*,save_as=False):
+    def save_project(self,path=None,*,save_as=False,_drafts_checked=False):
         self.map_view.finish_stroke()
         if not self._is_editor_ready():
+            return False
+        if not _drafts_checked and not self._resolve_lore_drafts_before_save():
             return False
         if path is None and self.project_path and not save_as:
             path=self.project_path

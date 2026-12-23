@@ -7,7 +7,7 @@ from stage import digest, root, tools
 
 def build(out):
     bundle=out/'WorldForge'
-    prefix='WorldForge-v1.0.1-Windows-x64-'
+    prefix='WorldForge-v1.1.0-Windows-x64-'
     unlist=out/'uninstall-files.nsh'
     setup=out/(prefix+'Setup.exe')
     portable=out/(prefix+'Portable.zip')

@@ -1,6 +1,6 @@
 # Windows x64 复建指南
 
-本次试用版基线为 v1.0.0 的 2da8de63e7c173fbe46852ae514a3d33dee31dd3，分支 codex/worldforge-v101-interface-cleanup。在工程根目录启动 PowerShell。
+本次正式版基线为 v1.0.1-cityfix 的 3e7a3a5d84217a593b89261ba0e6d1d4f3f3d144，分支 feat/worldforge-v110-worldbuilding。在工程根目录启动 PowerShell。
 
 ## 本机离线构建
 
@@ -8,10 +8,10 @@
 
 ```powershell
 .\packaging\build.ps1 -Offline -PrepareOnly
-.\packaging\build.ps1 -Offline -TrialOnly
+.\packaging\build.ps1 -Offline
 ```
 
-第一条可选。第二条在独立构建环境中组装 Windows 试用程序，输出位于 release\时间戳\WorldForge。保留 -TrialOnly 参数以跳过安装包及发行包生成。本次交付提供可直接启动的目录和本地试用 ZIP，正式发布前需再次确认授权和签名状态。
+第一条可选。第二条在独立构建环境中组装 Windows x64 程序并生成安装包、便携 ZIP 与 SHA256SUMS.txt，输出位于 release\时间戳。追加 `-TrialOnly` 可跳过安装包和便携包生成，仅输出可启动目录。程序未做代码签名，请通过 GitHub Release 核对 SHA-256。
 
 ## 新目录准备
 

@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (QComboBox,QDockWidget,QHBoxLayout,QGridLayout,QLa
 class CountryPanel(QDockWidget):
     create_requested = Signal()
     edit_requested = Signal()
+    lore_requested = Signal()
+    context_lore_requested = Signal(str, object)
     delete_requested = Signal()
     assign_requested = Signal()
     clear_requested = Signal()
@@ -35,13 +37,18 @@ class CountryPanel(QDockWidget):
         layout.addWidget(self.search)
         self.countries=QListWidget()
         self.countries.setIconSize(ICON_SIZE)
+        self.countries.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.countries.customContextMenuRequested.connect(self._on_country_context_menu)
         layout.addWidget(self.countries,1)
-        row=QHBoxLayout()
+        row=QGridLayout()
         self.create_button=QPushButton("创建国家")
         self.edit_button=QPushButton("编辑国家")
+        self.lore_button=QPushButton("国家档案")
         self.delete_button=QPushButton("删除")
-        for button in (self.create_button, self.edit_button, self.delete_button):
-            row.addWidget(button)
+        row.addWidget(self.create_button,0,0)
+        row.addWidget(self.edit_button,0,1)
+        row.addWidget(self.lore_button,1,0)
+        row.addWidget(self.delete_button,1,1)
         layout.addLayout(row)
         self.active=QLabel()
         self.active.setWordWrap(True)
@@ -61,6 +68,7 @@ class CountryPanel(QDockWidget):
         self.setMaximumWidth(325)
         self.create_button.clicked.connect(self.create_requested)
         self.edit_button.clicked.connect(self.edit_requested)
+        self.lore_button.clicked.connect(self.lore_requested)
         self.countries.itemDoubleClicked.connect(lambda _: self.edit_button.click())
         self.delete_button.clicked.connect(self.delete_requested)
         self.assign_button.clicked.connect(self.assign_requested)
@@ -74,6 +82,14 @@ class CountryPanel(QDockWidget):
         for row in range(self.countries.count()):
             item=self.countries.item(row)
             item.setHidden(query not in item.text().casefold())
+
+    def _on_country_context_menu(self, pos):
+        item = self.countries.itemAt(pos)
+        if item is None:
+            return
+        cid = item.data(Qt.ItemDataRole.UserRole)
+        if cid:
+            self.context_lore_requested.emit(cid, self.countries.viewport().mapToGlobal(pos))
 
     def _current_changed(self,current,previous):
         self.current_changed.emit(current.data(Qt.ItemDataRole.UserRole) if current else None)
@@ -122,7 +138,7 @@ class CountryPanel(QDockWidget):
         self.countries.setToolTip(f'{len(project.countries)} 个国家 · {len(project.ownership)} 个已归属地块')
         idle=ready and not editor.stroke_active
         self.create_button.setEnabled(idle)
-        for button in (self.edit_button,self.delete_button):
+        for button in (self.edit_button,self.lore_button,self.delete_button):
             button.setEnabled(idle and current is not None)
         self.mode.setEnabled(idle)
         self.countries.setEnabled(idle)

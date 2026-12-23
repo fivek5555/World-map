@@ -62,6 +62,9 @@ class VisualizationMixin:
         self.export_action.triggered.connect(self._export_dialog)
         self.works_action = QAction('地图作品…', self)
         self.works_action.triggered.connect(lambda: manage(self))
+        self.lore_action = QAction('世界观', self)
+        self.lore_action.setToolTip('打开架空历史世界观档案窗口')
+        self.lore_action.triggered.connect(lambda: self.open_lore_window())
 
     def _display_changed(self):
         self.map_view.set_display_mode(self.display_selector.currentData())
