@@ -77,7 +77,8 @@ class FactionDock(QDockWidget):
             return
         p = ed.project
         counts = p.counts()
-        state = (id(ed), tuple(p.factions.values()), tuple(p.countries.values()),
+        display_countries = tuple(p.display_country(cid) for cid in p.countries)
+        state = (id(ed), p.timeline.active_frame_id, tuple(p.factions.values()), display_countries,
                  counts)
         if state == self.snapshot:
             if self.last_country != p.current_country_id:
@@ -106,7 +107,8 @@ class FactionDock(QDockWidget):
         total = 0
         self.members.clear()
         self.candidates.clear()
-        for c in p.countries.values():
+        for cid in p.countries:
+            c = p.display_country(cid)
             if fid and c.faction_id == fid:
                 item = QListWidgetItem(self.host.country_panel._swatch_icon(c.color,c.emblem),
                                        f'{c.name} · {counts[c.country_id]} 块')
@@ -148,7 +150,7 @@ class FactionDock(QDockWidget):
     def activate(self,item):
         cid = item.data(ROLE)
         self.host._current_country_changed(cid)
-        self.host.statusBar().showMessage('当前编辑国家 · '+self.host.editor.project.countries[cid].name, 3500)
+        self.host.statusBar().showMessage('当前编辑国家 · '+self.host.editor.project.display_country(cid).name, 3500)
 
     def create(self, ed):
         fid = edit_identity(self.host, faction=True)

@@ -1,4 +1,5 @@
 """Derived political geometry only. Source features and ownership remain untouched."""
+from collections import OrderedDict
 from dataclasses import dataclass, field
 
 from shapely import make_valid, prepare, union_all
@@ -54,6 +55,8 @@ class PoliticalGeometry:
         self.features=features
         self.feature_cache={}
         self.countries={}
+        self._shape_cache=OrderedDict()
+        self._shape_cache_limit=128
         self._boundary=GeometryCollection()
         self._boundary_dirty=False
         self.repaired_ids=set()
@@ -77,6 +80,10 @@ class PoliticalGeometry:
     def update_features(self,features,changed):
         self.features=features;self.dirty_features.update(changed)
         for fid in changed:self.feature_cache.pop(fid,None)
+        if changed and self._shape_cache:
+            stale = [key for key in self._shape_cache if key[1].intersection(changed)]
+            for key in stale:
+                self._shape_cache.pop(key, None)
 
     def feature_geometry(self,feature_id):
         if feature_id not in self.feature_cache:
@@ -108,6 +115,13 @@ class PoliticalGeometry:
                 if previous is not None and previous.members==members and not members.intersection(self.dirty_features):
                     countries[cid]=previous
                     continue
+                cache_key=(cid, members)
+                cached_shape=self._shape_cache.get(cache_key) if not members.intersection(self.dirty_features) else None
+                if cached_shape is not None:
+                    self._shape_cache.move_to_end(cache_key)
+                    countries[cid]=cached_shape
+                    changed.add(cid)
+                    continue
                 geometry=union_all([self.feature_geometry(fid) for fid in sorted(members)])
                 if not geometry.is_valid:
                     geometry=union_all(polygon_parts(make_valid(geometry)))
@@ -116,7 +130,11 @@ class PoliticalGeometry:
                     raise PoliticalGeometryError(f'国家没有可用的面几何：{cid}')
                 for part in parts:
                     prepare(part)
-                countries[cid]=CountryShape(cid,members,geometry,parts,{})
+                shape=CountryShape(cid,members,geometry,parts,{})
+                countries[cid]=shape
+                self._shape_cache[cache_key]=shape
+                while len(self._shape_cache) > self._shape_cache_limit:
+                    self._shape_cache.popitem(last=False)
                 self.union_count+=1
                 changed.add(cid)
         except Exception as exc:

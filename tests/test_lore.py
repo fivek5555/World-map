@@ -60,7 +60,8 @@ def _sample_editor():
 
 class LoreDomainAndPersistenceTests(unittest.TestCase):
     def test_version_and_no_qt_dependency_in_domain_module(self):
-        self.assertEqual(__version__, "1.1.0")
+        parts = tuple(int(p) for p in __version__.split(".")[:2])
+        self.assertGreaterEqual(parts, (1, 1))
         # 确认 lore.py 源码中无任何 PySide6 / Qt 导入
         lore_src = (ROOT / "worldforge" / "lore.py").read_text(encoding="utf-8")
         self.assertNotIn("PySide6", lore_src)

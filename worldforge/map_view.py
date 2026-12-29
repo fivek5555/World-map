@@ -95,6 +95,7 @@ class MapView(QGraphicsView):
         self.tool = "browse"
         self._painting = False
         self._stroke_active = False
+        self._timeline_playing = False
         self._stroke_preview_ids: set[str] = set()
         self._stroke_seen: set[str] = set()
         self._stroke_position = None
@@ -506,7 +507,7 @@ class MapView(QGraphicsView):
             if self.tile_engine.active():
                 self.viewport().update()
 
-    def refresh_features(self, layer_id: str, feature_ids):
+    def refresh_features(self, layer_id: str, feature_ids, *, keep_fallback: bool = False):
         """Repaint affected territories in place, retaining selection and paths."""
         if hasattr(self, 'pan_cache'):
             self.pan_cache.end_zoom(update=False)
@@ -514,17 +515,20 @@ class MapView(QGraphicsView):
         layer = self.layers.get(layer_id)
         if layer is None:
             return
-        dirty = QRectF()
+        dirty_rects = []
         for fid in feature_ids:
             if fid in layer.items:
                 if fid not in self.selected_ids:
                     color = QColor(self.feature_fill(layer.style,layer.features[fid]))
                     for item in layer.items[fid]:
                         item.setBrush(color)
+                f_rect = QRectF()
                 for item in layer.items[fid]:
-                    dirty = dirty.united(item.boundingRect())
-        if not dirty.isEmpty() and hasattr(self, 'tile_engine') and self.tile_engine.active():
-            self.tile_engine.invalidate_rect(dirty.adjusted(-0.5, -0.5, 0.5, 0.5))
+                    f_rect = f_rect.united(item.boundingRect())
+                if not f_rect.isEmpty():
+                    dirty_rects.append(f_rect.adjusted(-0.5, -0.5, 0.5, 0.5))
+        if dirty_rects and hasattr(self, 'tile_engine') and self.tile_engine.active():
+            self.tile_engine.invalidate_rects(dirty_rects, keep_fallback=keep_fallback)
             self.viewport().update()
 
     def set_political_project(self, project):

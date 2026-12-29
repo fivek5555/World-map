@@ -99,6 +99,8 @@ class MapTileEngine:
         self.cache: OrderedDict[tuple, QPixmap] = OrderedDict()
         # fallback_by_coord: (z, tx, ty) -> (key, QPixmap)，用于在编辑失效/切 LOD 期间瞬时兜底防白屏
         self._coord_fallback: dict[tuple[int, int, int], tuple[tuple, QPixmap]] = {}
+        # _stale_fallback: 局部切帧失效时的预算受控临时兜底（严格计入 bytes_used，新瓦片写入或 trim 时立即释放）
+        self._stale_fallback: OrderedDict[tuple[int, int, int], tuple[tuple, QPixmap]] = OrderedDict()
         self.bytes_used = 0
         self._pending_keys: list[tuple] = []
         self._pending_set: set[tuple] = set()
@@ -162,6 +164,7 @@ class MapTileEngine:
         self._pump_timer.stop()
         self.cache.clear()
         self._coord_fallback.clear()
+        self._stale_fallback.clear()
         self._pending_keys.clear()
         self._pending_set.clear()
         self.bytes_used = 0
@@ -178,11 +181,13 @@ class MapTileEngine:
         if not keep_fallback:
             self.cache.clear()
             self._coord_fallback.clear()
+            self._stale_fallback.clear()
             self.bytes_used = 0
 
-    def invalidate_rect(self, scene_rect: QRectF):
-        """局部编辑（涂色/小范围修改）后，仅作废与脏区域相交的瓦片。"""
-        if scene_rect is None or scene_rect.isEmpty():
+    def invalidate_rects(self, scene_rects, *, keep_fallback: bool = False):
+        """按多个离散脏矩形精准作废相交瓦片，避免跨大洲变动合并成一个巨框导致全屏重绘。"""
+        rects = [r for r in scene_rects if r is not None and not r.isEmpty()]
+        if not rects:
             return
         self.stats['rect_invalidations'] += 1
         def changed(key):
@@ -191,23 +196,39 @@ class MapTileEngine:
             if getattr(self.cache.get(key), 'edge_radius', None):
                 margin = rect.width()*42/TILE_SIZE
                 rect = rect.adjusted(-margin,-margin,margin,margin)
-            return rect.intersects(scene_rect)
-        self._discard_matching(changed)
+            return any(rect.intersects(r) for r in rects)
+        self._discard_matching(changed, keep_fallback=keep_fallback)
+
+    def invalidate_rect(self, scene_rect: QRectF, *, keep_fallback: bool = False):
+        """局部编辑（涂色/小范围修改）后，仅作废与脏区域相交的瓦片。"""
+        if scene_rect is None or scene_rect.isEmpty():
+            return
+        self.invalidate_rects((scene_rect,), keep_fallback=keep_fallback)
 
     def invalidate_aggregation(self):
         """Only LOD1 embeds visual clusters. Keep other levels hot."""
         self._discard_matching(lambda key: key[1] == 1)
 
-    def _discard_matching(self, matches):
+    def _discard_matching(self, matches, *, keep_fallback: bool = False):
         to_remove = [key for key in self.cache if matches(key)]
         self.stats['removed'] += len(to_remove)
         for key in to_remove:
             pm = self.cache.pop(key)
-            self.bytes_used -= political_bytes(pm)
-            # A fallback may only reference a resident, non-dirty pixmap.
-            fallback = self._coord_fallback.get(key[5:])
+            coord = key[5:]
+            fallback = self._coord_fallback.get(coord)
             if fallback and fallback[0] == key:
-                del self._coord_fallback[key[5:]]
+                del self._coord_fallback[coord]
+            if keep_fallback:
+                old_stale = self._stale_fallback.pop(coord, None)
+                if old_stale is not None:
+                    self.bytes_used -= political_bytes(old_stale[1])
+                self._stale_fallback[coord] = (key, pm)
+            else:
+                self.bytes_used -= political_bytes(pm)
+        if not keep_fallback and self._stale_fallback:
+            for coord in [c for c, (k, _) in self._stale_fallback.items() if matches(k)]:
+                _, spm = self._stale_fallback.pop(coord)
+                self.bytes_used -= political_bytes(spm)
         if self._pending_keys:
             self._pending_keys = [k for k in self._pending_keys if not matches(k)]
             self._pending_set = set(self._pending_keys)
@@ -218,9 +239,12 @@ class MapTileEngine:
         old = self.cache.pop(key, None)
         if old is not None:
             self.bytes_used -= political_bytes(old)
+        z, tx, ty = key[5], key[6], key[7]
+        stale = self._stale_fallback.pop((z, tx, ty), None)
+        if stale is not None:
+            self.bytes_used -= political_bytes(stale[1])
         self.cache[key] = pixmap
         self.bytes_used += political_bytes(pixmap)
-        z, tx, ty = key[5], key[6], key[7]
         self._coord_fallback[(z, tx, ty)] = (key, pixmap)
         self.trim()
 
@@ -245,7 +269,11 @@ class MapTileEngine:
                     layer.tiles.trim(layer.tiles.bytes_used - over)
                 else:
                     layer.tiles.trim()
-        while self.total_bytes > self.max_bytes and self.cache:
+        while self.total_bytes > self.max_bytes and (self._stale_fallback or self.cache):
+            if self._stale_fallback:
+                _, (_, spm) = self._stale_fallback.popitem(last=False)
+                self.bytes_used -= political_bytes(spm)
+                continue
             evicted_key = next(iter(self.cache))
             if evicted_key in self.shade.visible:
                 # Cold entries first, then optional masks. Never evict a visible
@@ -280,7 +308,7 @@ class MapTileEngine:
             if pm is not None:
                 return pm, tile_scene_rect(pz, cur_tx, cur_ty)
         # 2. 任意版本/LOD 的同坐标瓦片（用于切 LOD 或刚编辑完的瞬时过渡）
-        fb = self._coord_fallback.get((z, tx, ty))
+        fb = self._coord_fallback.get((z, tx, ty)) or self._stale_fallback.get((z, tx, ty))
         if fb is not None and fb[0][2:5] == prefix[2:5]:
             return fb[1], tile_scene_rect(z, tx, ty)
         # 3. 任意版本/LOD 的父级瓦片
@@ -288,7 +316,7 @@ class MapTileEngine:
         for pz in range(z - 1, MIN_ZOOM_LEVEL - 1, -1):
             cur_tx //= 2
             cur_ty //= 2
-            fb = self._coord_fallback.get((pz, cur_tx, cur_ty))
+            fb = self._coord_fallback.get((pz, cur_tx, cur_ty)) or self._stale_fallback.get((pz, cur_tx, cur_ty))
             if fb is not None and fb[0][2:5] == prefix[2:5]:
                 return fb[1], tile_scene_rect(pz, cur_tx, cur_ty)
         return None, None

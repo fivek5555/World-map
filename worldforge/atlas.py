@@ -67,10 +67,15 @@ def defaults(view):
     faction = view.display_mode == 'faction'
     spec.title.text = '阵营地图' if faction else '政治地图'
     spec.heading = '阵营图例' if faction else '国家图例'
-    year = getattr(getattr(p,'geography_metadata',None),'year',0)
-    if year:
-        spec.date.text = str(year)+' 年'
+    tl = getattr(p, 'timeline', None)
+    if tl is not None and not tl.is_empty() and tl.active_frame is not None:
+        spec.date.text = tl.active_frame.date_text
         spec.date.show = True
+    else:
+        year = getattr(getattr(p,'geography_metadata',None),'year',0)
+        if year:
+            spec.date.text = str(year)+' 年'
+            spec.date.show = True
     return spec
 
 
@@ -92,7 +97,7 @@ def entries(view, source):
     faction = view.display_mode == 'faction'
     result = {}
     for cid, shape in view.political.engine.countries.items():
-        c = p.countries[cid]
+        c = p.display_country(cid)
         key = (c.faction_id or '@neutral') if faction else cid
         if key in result or not bounds.intersects(shape.geometry):
             continue

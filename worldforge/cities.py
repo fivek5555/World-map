@@ -93,12 +93,13 @@ class CityEditing:
         city = City(key,name.strip(),lon,lat,importance,feature_id)
         self._check_city(city)
         commands = [Command('city',key,None,city)]
+        frame_id = getattr(self, 'active_frame_id', None)
         if capital:
             owner = self.project.ownership.get(feature_id)
             if not owner:
                 raise ValueError('城市尚未归属架空国家，请先划归领土')
-            commands.append(Command('capital',owner,self.project.capitals.get(owner),key))
-        return key,self._execute(CommandGroup(tuple(commands),'加入城市'))
+            commands.append(Command('capital',owner,self.project.capitals.get(owner),key,frame_id=frame_id))
+        return key,self._execute(CommandGroup(tuple(commands),'加入城市',origin_frame_id=frame_id))
 
     def update_city(self, key, *, name=None, importance=None, position=None):
         from .project import Command
@@ -114,7 +115,8 @@ class CityEditing:
         old = self.project.cities[key]
         lore_cmds = self._lore_commands_for_deleted_city(key) if hasattr(self, '_lore_commands_for_deleted_city') else ()
         if lore_cmds:
-            return self._execute(CommandGroup((Command('city', key, old, None), *lore_cmds), '删除城市'))
+            return self._execute(CommandGroup((Command('city', key, old, None), *lore_cmds), '删除城市',
+                                              origin_frame_id=getattr(self, 'active_frame_id', None)))
         return self._execute(Command('city', key, old, None))
 
     def set_capital(self, owner, key):
@@ -122,7 +124,8 @@ class CityEditing:
         if owner not in self.project.countries or (key is not None and
                 (key not in self.project.cities or self.city_owner(key)!=owner)):
             raise ValueError('首都必须位于该国当前领土内')
-        return self._execute(Command('capital',owner,self.project.capitals.get(owner),key))
+        return self._execute(Command('capital',owner,self.project.capitals.get(owner),key,
+                                     frame_id=getattr(self, 'active_frame_id', None)))
 
     def _city_consequences(self, event):
         # Called once after the *whole* edit, never for intermediate stroke hits
@@ -133,6 +136,12 @@ class CityEditing:
             changed = (f for f in p.custom_features if f.feature_id in event.feature_ids)
             for c in rebind(changed,p.cities.values(),event.feature_ids):
                 yield Command('city',c.city_id,p.cities[c.city_id],c)
+        if getattr(self, 'timeline_enabled', False):
+            for frame in p.timeline.sorted_frames():
+                for owner, key in list(frame.capitals.items()):
+                    if key not in p.cities or frame.ownership.get(p.cities[key].feature_id) != owner:
+                        yield Command('capital', owner, key, None, frame_id=frame.frame_id)
+            return
         for owner,key in list(p.capitals.items()):
             if key not in p.cities or self.city_owner(key)!=owner:
                 yield Command('capital',owner,key,None)

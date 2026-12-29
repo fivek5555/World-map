@@ -4,6 +4,12 @@ import re
 from uuid import UUID, uuid4
 
 from .emblem import Emblem, MAX_TOTAL, read_art, validate as validate_emblem
+from .timeline import (
+    is_year_month_key,
+    sort_key_order_value,
+    time_key_ge_start,
+    time_key_le,
+)
 
 # 数量与长度安全上限
 MAX_PEOPLE = 2000
@@ -209,6 +215,7 @@ class LeadershipTerm:
     order: int = 0
     is_current: bool = False
     notes: str = ""
+    end_sort_key: int | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "term_id", _valid_uuid(self.term_id, "任期"))
@@ -223,6 +230,7 @@ class LeadershipTerm:
         object.__setattr__(self, "start_date", _clean_line(self.start_date, MAX_DATE_TEXT, "任期起始时间"))
         object.__setattr__(self, "end_date", _clean_line(self.end_date, MAX_DATE_TEXT, "任期结束时间"))
         object.__setattr__(self, "sort_key", _valid_sort_key(self.sort_key, "任期排序值"))
+        object.__setattr__(self, "end_sort_key", _valid_sort_key(self.end_sort_key, "任期结束排序值"))
         object.__setattr__(self, "order", _valid_order(self.order, "任期序号"))
         if type(self.is_current) is not bool:
             raise ValueError("当前在任标记无效")
@@ -345,7 +353,13 @@ def write_lore(project, payload):
             people_rows.append(row)
         block["people"] = people_rows
     if lore.terms:
-        block["terms"] = [asdict(term) for term in lore.terms.values()]
+        term_rows = []
+        for term in lore.terms.values():
+            row = asdict(term)
+            if row["end_sort_key"] is None:
+                del row["end_sort_key"]
+            term_rows.append(row)
+        block["terms"] = term_rows
     if lore.events:
         event_rows = []
         for ev in lore.events.values():
@@ -367,7 +381,7 @@ _OVERVIEW_KEYS = set(WorldOverview.__dataclass_fields__)
 _COUNTRY_LORE_KEYS = set(CountryLore.__dataclass_fields__)
 _FACTION_LORE_KEYS = set(FactionLore.__dataclass_fields__)
 _PERSON_KEYS_REQUIRED = set(PersonLore.__dataclass_fields__) - {"portrait"}
-_TERM_KEYS = set(LeadershipTerm.__dataclass_fields__)
+_TERM_KEYS_REQUIRED = set(LeadershipTerm.__dataclass_fields__) - {"end_sort_key"}
 _EVENT_KEYS = set(TimelineEvent.__dataclass_fields__)
 _CITY_LORE_KEYS = set(CityLore.__dataclass_fields__)
 
@@ -450,7 +464,7 @@ def read_lore(payload, countries, factions, cities, *, art_size=0):
         if type(rows) is not list or len(rows) > MAX_TERMS:
             raise ValueError(f"领导人任期列表无效或超过 {MAX_TERMS} 条上限")
         for row in rows:
-            if type(row) is not dict or set(row) != _TERM_KEYS:
+            if type(row) is not dict or set(row) - {"end_sort_key"} != _TERM_KEYS_REQUIRED:
                 raise ValueError("领导人任期字段无效")
             term = LeadershipTerm(**row)
             if term.term_id in terms:
@@ -738,7 +752,7 @@ class LoreEditing:
             raise ValueError("任期关联的人物不存在")
 
     def create_term(self, country_id, office, *, person_id=None, holder_name="",
-                    start_date="", end_date="", sort_key=None, order=None,
+                    start_date="", end_date="", sort_key=None, end_sort_key=None, order=None,
                     is_current=False, notes="", term_id=None):
         from .project import Command
         self._ensure_idle()
@@ -761,12 +775,13 @@ class LoreEditing:
             order=seq,
             is_current=is_current,
             notes=notes,
+            end_sort_key=end_sort_key,
         )
         return tid, self._execute(Command("lore_term", tid, None, term))
 
     def update_term(self, term_id, *, country_id=..., office=..., person_id=...,
                     holder_name=..., start_date=..., end_date=..., sort_key=...,
-                    order=..., is_current=..., notes=...):
+                    end_sort_key=..., order=..., is_current=..., notes=...):
         from .project import Change, Command
         self._ensure_idle()
         old = self.project.lore.terms.get(term_id)
@@ -791,6 +806,7 @@ class LoreEditing:
             order=seq,
             is_current=old.is_current if is_current is ... else is_current,
             notes=old.notes if notes is ... else notes,
+            end_sort_key=old.end_sort_key if end_sort_key is ... else end_sort_key,
         )
         if old == new:
             return Change(lore_only=True)
@@ -1019,6 +1035,12 @@ class CountryDossier:
     related_events: tuple[TimelineEvent, ...]
     total_event_count: int
     territory_share: float = 0.0
+    frame_date_text: str = ""
+    frame_sort_key: int | None = None
+    is_archived_in_frame: bool = False
+    events_filtered_to_frame: bool = False
+    has_era_override: bool = False
+    base_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -1050,6 +1072,9 @@ class FactionDossier:
     territory_share: float
     related_events: tuple[TimelineEvent, ...]
     total_event_count: int
+    frame_date_text: str = ""
+    frame_sort_key: int | None = None
+    events_filtered_to_frame: bool = False
 
 
 @dataclass(frozen=True)
@@ -1072,16 +1097,101 @@ class CityDossier:
     notes: str
     related_events: tuple[TimelineEvent, ...]
     total_event_count: int
+    frame_date_text: str = ""
+    frame_sort_key: int | None = None
+    events_filtered_to_frame: bool = False
 
 
-def build_country_dossier(editor, country_id: str, *, max_events: int = 5) -> CountryDossier:
+def match_terms_for_time(all_terms: list[LeadershipTerm], at_sort_key: int | None) -> tuple[list[LeadershipTerm], bool]:
+    """根据可选时间节点排序键匹配在任领导人列表，跨 4 位年与 6 位年月安全对齐。"""
+    if at_sort_key is None:
+        current_terms = [t for t in all_terms if t.is_current]
+        if current_terms:
+            return current_terms, False
+        if all_terms:
+            return [all_terms[-1]], True
+        return [], False
+
+    dated = [t for t in all_terms if t.sort_key is not None]
+    if not dated:
+        current_terms = [t for t in all_terms if t.is_current]
+        if current_terms:
+            return current_terms, False
+        return ([all_terms[-1]], True) if all_terms else ([], False)
+
+    has_ym = is_year_month_key(at_sort_key) or any(is_year_month_key(t.sort_key) for t in dated)
+    by_office: dict[str, list[LeadershipTerm]] = {}
+    for term in dated:
+        by_office.setdefault(term.office, []).append(term)
+    for items in by_office.values():
+        items.sort(key=lambda t: (sort_key_order_value(t.sort_key, has_year_month=has_ym), t.order, t.term_id))
+
+    matched_ids: set[str] = set()
+    for items in by_office.values():
+        office_hits: list[LeadershipTerm] = []
+        for idx, term in enumerate(items):
+            if not time_key_ge_start(at_sort_key, term.sort_key):
+                continue
+            if term.end_sort_key is not None:
+                if not time_key_le(at_sort_key, term.end_sort_key):
+                    continue
+            elif idx + 1 < len(items):
+                next_term = items[idx + 1]
+                if time_key_ge_start(at_sort_key, next_term.sort_key):
+                    continue
+            office_hits.append(term)
+        if office_hits:
+            # 若同一职务在交接年份同时命中前后两任，优先采用较晚就职的接任者
+            matched_ids.add(office_hits[-1].term_id)
+
+    if matched_ids:
+        chosen = [t for t in all_terms if t.term_id in matched_ids]
+        return chosen, False
+
+    priors = [t for t in dated if time_key_ge_start(at_sort_key, t.sort_key)]
+    if priors:
+        priors.sort(key=lambda t: (sort_key_order_value(t.sort_key, has_year_month=has_ym), t.order, t.term_id))
+        return [priors[-1]], True
+    return [], False
+
+
+def _resolve_dossier_time(project, at_sort_key: int | None, frame_date_text: str | None) -> tuple[int | None, str]:
+    tl = getattr(project, "timeline", None)
+    active = tl.active_frame if tl is not None and not tl.is_empty() else None
+    key = active.sort_key if (at_sort_key is None and active is not None) else at_sort_key
+    date_lbl = (active.date_text if active is not None else "") if frame_date_text is None else frame_date_text
+    return key, date_lbl
+
+
+def _filter_events(events: list[TimelineEvent], at_sort_key: int | None, until_frame: bool, max_events: int) -> tuple[tuple[TimelineEvent, ...], int]:
+    filtered = events
+    if until_frame and at_sort_key is not None:
+        filtered = [ev for ev in events if ev.sort_key is None or time_key_le(ev.sort_key, at_sort_key)]
+    shown = tuple(filtered[-max_events:]) if max_events > 0 and len(filtered) > max_events else tuple(filtered)
+    return shown, len(filtered)
+
+
+def build_country_dossier(
+    editor,
+    country_id: str,
+    *,
+    max_events: int = 5,
+    at_sort_key: int | None = None,
+    frame_date_text: str | None = None,
+    filter_events_until_frame: bool = False,
+) -> CountryDossier:
     """从现有 Editor/Project 实时组装国家情报卡片数据，绝不修改任何业务状态。"""
     project = editor.project
     if country_id not in project.countries:
         raise KeyError(f"架空国家不存在：{country_id}")
-    country = project.countries[country_id]
+    base_country = project.countries[country_id]
+    country = project.display_country(country_id)
     lore = project.lore
     cl = lore.countries.get(country_id)
+    eff_key, eff_date = _resolve_dossier_time(project, at_sort_key, frame_date_text)
+    tl = getattr(project, "timeline", None)
+    active_frame = tl.active_frame if tl is not None and not tl.is_empty() else None
+    has_override = bool(active_frame is not None and country_id in active_frame.country_overrides)
 
     faction = project.factions.get(country.faction_id) if country.faction_id else None
     capital_id = project.capitals.get(country_id)
@@ -1092,15 +1202,7 @@ def build_country_dossier(editor, country_id: str, *, max_events: int = 5) -> Co
     city_count = sum(1 for cid in project.cities if editor.city_owner(cid) == country_id)
 
     all_terms = lore.sorted_terms(country_id)
-    current_terms = [t for t in all_terms if t.is_current]
-    fallback = False
-    if current_terms:
-        chosen_terms = current_terms
-    elif all_terms:
-        chosen_terms = [all_terms[-1]]
-        fallback = True
-    else:
-        chosen_terms = []
+    chosen_terms, fallback = match_terms_for_time(all_terms, eff_key)
 
     leader_entries = []
     for term in chosen_terms:
@@ -1115,7 +1217,7 @@ def build_country_dossier(editor, country_id: str, *, max_events: int = 5) -> Co
                 lifespan=person.lifespan if person is not None else "",
                 start_date=term.start_date,
                 end_date=term.end_date,
-                is_current=term.is_current,
+                is_current=term.is_current if eff_key is None else (not fallback),
                 is_historical_fallback=fallback,
                 summary=person.summary if person is not None else "",
                 notes=term.notes,
@@ -1124,7 +1226,7 @@ def build_country_dossier(editor, country_id: str, *, max_events: int = 5) -> Co
         )
 
     all_events = [ev for ev in lore.sorted_events() if country_id in ev.country_ids]
-    shown_events = tuple(all_events[-max_events:]) if max_events > 0 and len(all_events) > max_events else tuple(all_events)
+    shown_events, total_ev_count = _filter_events(all_events, eff_key, filter_events_until_frame, max_events)
 
     return CountryDossier(
         country_id=country_id,
@@ -1147,12 +1249,26 @@ def build_country_dossier(editor, country_id: str, *, max_events: int = 5) -> Co
         city_count=city_count,
         leaders=tuple(leader_entries),
         related_events=shown_events,
-        total_event_count=len(all_events),
+        total_event_count=total_ev_count,
         territory_share=territory_share,
+        frame_date_text=eff_date,
+        frame_sort_key=eff_key,
+        is_archived_in_frame=bool((eff_key is not None or eff_date) and parcel_count == 0),
+        events_filtered_to_frame=bool(filter_events_until_frame and eff_key is not None),
+        has_era_override=has_override,
+        base_name=base_country.name,
     )
 
 
-def build_faction_dossier(editor, faction_id: str, *, max_events: int = 5) -> FactionDossier:
+def build_faction_dossier(
+    editor,
+    faction_id: str,
+    *,
+    max_events: int = 5,
+    at_sort_key: int | None = None,
+    frame_date_text: str | None = None,
+    filter_events_until_frame: bool = False,
+) -> FactionDossier:
     """从现有 Editor/Project 实时组装阵营情报卡片数据，绝不修改任何业务状态。"""
     project = editor.project
     if faction_id not in project.factions:
@@ -1160,6 +1276,7 @@ def build_faction_dossier(editor, faction_id: str, *, max_events: int = 5) -> Fa
     faction = project.factions[faction_id]
     lore = project.lore
     fl = lore.factions.get(faction_id)
+    eff_key, eff_date = _resolve_dossier_time(project, at_sort_key, frame_date_text)
     counts = project.counts()
     total_owned = len(project.ownership)
 
@@ -1169,25 +1286,27 @@ def build_faction_dossier(editor, faction_id: str, *, max_events: int = 5) -> Fa
         if owner is not None:
             city_counts[owner] = city_counts.get(owner, 0) + 1
 
-    members = [
-        FactionMemberSummary(
-            country_id=c.country_id,
-            name=c.name,
-            color=c.color,
-            emblem=c.emblem,
-            parcel_count=counts[c.country_id],
-            city_count=city_counts.get(c.country_id, 0),
-        )
-        for c in project.countries.values()
-        if c.faction_id == faction_id
-    ]
+    members = []
+    for cid in project.countries:
+        dc = project.display_country(cid)
+        if dc.faction_id == faction_id:
+            members.append(
+                FactionMemberSummary(
+                    country_id=cid,
+                    name=dc.name,
+                    color=dc.color,
+                    emblem=dc.emblem,
+                    parcel_count=counts[cid],
+                    city_count=city_counts.get(cid, 0),
+                )
+            )
     members.sort(key=lambda m: (-m.parcel_count, m.name))
     total_parcels = sum(m.parcel_count for m in members)
     total_cities = sum(m.city_count for m in members)
     territory_share = (total_parcels * 100.0 / total_owned) if total_owned > 0 else 0.0
 
     all_events = [ev for ev in lore.sorted_events() if faction_id in ev.faction_ids]
-    shown_events = tuple(all_events[-max_events:]) if max_events > 0 and len(all_events) > max_events else tuple(all_events)
+    shown_events, total_ev_count = _filter_events(all_events, eff_key, filter_events_until_frame, max_events)
 
     return FactionDossier(
         faction_id=faction_id,
@@ -1204,11 +1323,22 @@ def build_faction_dossier(editor, faction_id: str, *, max_events: int = 5) -> Fa
         total_cities=total_cities,
         territory_share=territory_share,
         related_events=shown_events,
-        total_event_count=len(all_events),
+        total_event_count=total_ev_count,
+        frame_date_text=eff_date,
+        frame_sort_key=eff_key,
+        events_filtered_to_frame=bool(filter_events_until_frame and eff_key is not None),
     )
 
 
-def build_city_dossier(editor, city_id: str, *, max_events: int = 5) -> CityDossier:
+def build_city_dossier(
+    editor,
+    city_id: str,
+    *,
+    max_events: int = 5,
+    at_sort_key: int | None = None,
+    frame_date_text: str | None = None,
+    filter_events_until_frame: bool = False,
+) -> CityDossier:
     """从现有 Editor/Project 实时组装项目城市情报卡片数据，绝不修改任何业务状态。"""
     project = editor.project
     if city_id not in project.cities:
@@ -1216,12 +1346,13 @@ def build_city_dossier(editor, city_id: str, *, max_events: int = 5) -> CityDoss
     city = project.cities[city_id]
     lore = project.lore
     cl = lore.cities.get(city_id)
+    eff_key, eff_date = _resolve_dossier_time(project, at_sort_key, frame_date_text)
     owner_id = editor.city_owner(city_id)
-    owner = project.countries.get(owner_id) if owner_id else None
+    owner = project.display_country(owner_id) if owner_id and owner_id in project.countries else None
     is_capital = bool(owner_id and project.capitals.get(owner_id) == city_id)
 
     all_events = [ev for ev in lore.sorted_events() if city_id in ev.city_ids]
-    shown_events = tuple(all_events[-max_events:]) if max_events > 0 and len(all_events) > max_events else tuple(all_events)
+    shown_events, total_ev_count = _filter_events(all_events, eff_key, filter_events_until_frame, max_events)
 
     return CityDossier(
         city_id=city_id,
@@ -1240,7 +1371,10 @@ def build_city_dossier(editor, city_id: str, *, max_events: int = 5) -> CityDoss
         history=cl.history if cl else "",
         notes=cl.notes if cl else "",
         related_events=shown_events,
-        total_event_count=len(all_events),
+        total_event_count=total_ev_count,
+        frame_date_text=eff_date,
+        frame_sort_key=eff_key,
+        events_filtered_to_frame=bool(filter_events_until_frame and eff_key is not None),
     )
 
 
@@ -1443,5 +1577,55 @@ def export_lore_markdown(project) -> str:
                 lines.append("")
                 lines.append(cl.notes)
             lines.append("")
+
+    # 七、时间轴疆域演变简表（项目启用时间轴时追加）
+    tl = getattr(project, "timeline", None)
+    if tl is not None and not tl.is_empty():
+        lines.append("## 七、时间轴疆域演变简表")
+        lines.append("")
+        lines.append(f"- **时间刻度**：`{tl.scale}` · 共 {len(tl.frames)} 个关键帧")
+        lines.append("")
+        lines.append("| 序号 | 时间节点 | 排序键 | 标题 | 有领土国家 | 已归属地块 | 相对上一帧主要变化 |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+        prev_frame = None
+        for idx, frame in enumerate(tl.sorted_frames(), 1):
+            active_owners = set(frame.ownership.values())
+            changes = []
+            if prev_frame is None:
+                changes.append("起始格局")
+            else:
+                changed_fids = sum(
+                    1 for fid in frame.ownership.keys() | prev_frame.ownership.keys()
+                    if frame.ownership.get(fid) != prev_frame.ownership.get(fid)
+                )
+                if changed_fids:
+                    changes.append(f"地块变更 {changed_fids} 处")
+                fac_changes = sum(
+                    1 for cid in frame.factions.keys() | prev_frame.factions.keys()
+                    if frame.factions.get(cid) != prev_frame.factions.get(cid)
+                )
+                if fac_changes:
+                    changes.append(f"阵营变动 {fac_changes} 国")
+                cap_changes = sum(
+                    1 for cid in frame.capitals.keys() | prev_frame.capitals.keys()
+                    if frame.capitals.get(cid) != prev_frame.capitals.get(cid)
+                )
+                if cap_changes:
+                    changes.append(f"首都变动 {cap_changes} 国")
+                ov_changes = sum(
+                    1 for cid in frame.country_overrides.keys() | prev_frame.country_overrides.keys()
+                    if frame.country_overrides.get(cid) != prev_frame.country_overrides.get(cid)
+                )
+                if ov_changes:
+                    changes.append(f"国号/色覆写 {ov_changes} 国")
+                if not changes:
+                    changes.append("无疆域变动")
+            title_cell = (frame.title or "—").replace("|", "｜")
+            date_cell = frame.date_text.replace("|", "｜")
+            lines.append(
+                f"| {idx} | {date_cell} | `{frame.sort_key}` | {title_cell} | {len(active_owners)} 国 | {len(frame.ownership)} 块 | {'、'.join(changes)} |"
+            )
+            prev_frame = frame
+        lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"

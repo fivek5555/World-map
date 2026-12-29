@@ -16,7 +16,7 @@ class FactionGeometry:
         # Object identity changes even when a cut keeps the same political extent.
         members = {}
         for cid, shape in sorted(countries.items()):
-            fid = project.countries[cid].faction_id
+            fid = project.display_country(cid).faction_id
             if fid:
                 members.setdefault(fid, []).append(shape)
         for fid in self.shapes.keys() - members.keys():

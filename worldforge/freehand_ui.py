@@ -124,6 +124,7 @@ class FreehandMixin(UnifiedMixin):
         super()._tool_changed()
 
     def save_project(self,path=None,*,save_as=False,_drafts_checked=False):
+        self._stop_timeline_playback()
         if not _drafts_checked and not self._resolve_lore_drafts_before_save():
             return False
         if getattr(self,'container_path',None) is not None or (path is None and len(getattr(self,'geographies',{}))>1):
@@ -132,6 +133,7 @@ class FreehandMixin(UnifiedMixin):
         return super().save_project(path,save_as=save_as,_drafts_checked=True)
 
     def open_project(self,path=None):
+        self._stop_timeline_playback()
         import json
         from pathlib import Path
         from PySide6.QtWidgets import QFileDialog
@@ -278,6 +280,9 @@ class FreehandMixin(UnifiedMixin):
             self._activate_user_project(p,editor);self.open_freehand()
         except ValueError as e:QMessageBox.warning(self,'无法建立手绘层',str(e))
     def open_freehand(self, checked=False, *, prepared=None):
+        dock = getattr(self, 'timeline_dock', None)
+        if dock is not None and dock.is_playing:
+            dock.stop_playback()
         if self.map_view.tool=='city':
             self.country_panel.mode.setCurrentIndex(self.country_panel.mode.findData('select'))
         try:
@@ -306,6 +311,10 @@ class FreehandMixin(UnifiedMixin):
             e.ignore();return
         super().closeEvent(e)
         if e.isAccepted() or getattr(self,'_closing',False):
+            if getattr(self,'timeline_dock',None):
+                try:
+                    self.timeline_dock.stop_playback()
+                except RuntimeError:pass
             if getattr(self,'freehand_dialog',None):self.freehand_dialog.close()
             if getattr(self,'country_card',None):
                 try:

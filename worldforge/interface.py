@@ -48,11 +48,20 @@ def icon(path):
 def arrange(w):
     from .faction_ui import FactionDock
     from .city_ui import CityDock
+    from .timeline_ui import TimelineDock
     panel = w.country_panel
     w.faction_dock = FactionDock(w)
     w.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea,w.faction_dock)
     w.city_dock = CityDock(w)
     w.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea,w.city_dock)
+    w.timeline_dock = TimelineDock(w)
+    w.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, w.timeline_dock)
+    w.timeline_dock.hide()
+    def _sync_tl_action(visible):
+        w.timeline_action.blockSignals(True)
+        w.timeline_action.setChecked(bool(visible))
+        w.timeline_action.blockSignals(False)
+    w.timeline_dock.visibilityChanged.connect(_sync_tl_action)
     panel.setWindowTitle('国家')
     panel.setMaximumWidth(278)
     # Do not let long inactive docks set the minimum size of the main window.
@@ -140,10 +149,12 @@ def arrange(w):
         top.addAction(action)
     w.export_action.setIcon(icon('M12 3V16 M6 10L12 16L18 10 M3 16V21H21V16'))
     w.lore_action.setIcon(icon('M4 5A2 2 0 0 1 6 3H20V19H6A2 2 0 0 0 4 21Z M4 5V21 M8 7H16 M8 11H16'))
+    w.timeline_action.setIcon(icon('M12 8V12L15 14 M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12'))
     top.addSeparator()
     top.addAction(w.export_action)
     top.addAction(w.works_action)
     top.addAction(w.lore_action)
+    top.addAction(w.timeline_action)
     tools = QToolBar('地图工具',w)
     tools.setMovable(False)
     tools.setIconSize(QSize(24,24))

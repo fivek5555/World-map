@@ -31,6 +31,18 @@ def editable_copy(project,features):
                      for k,c in project.cities.items() if c.feature_id in mapping}
     result.display, result.works = project.display, dict(project.works)
     result.capitals = {owner:k for owner,k in project.capitals.items() if k in result.cities}
+    cloned_lore = project.lore.clone()
+    if cloned_lore.cities:
+        cloned_lore.cities = {cid: item for cid, item in cloned_lore.cities.items() if cid in result.cities}
+    if cloned_lore.events:
+        cloned_lore.events = {
+            eid: replace(ev, city_ids=tuple(c for c in ev.city_ids if c in result.cities))
+            for eid, ev in cloned_lore.events.items()
+        }
+    result.lore = cloned_lore
+    if not project.timeline.is_empty():
+        result.timeline = project.timeline.clone(feature_mapping=mapping, valid_cities=result.cities)
+        result.sync_active_frame()
     validate_custom_features(copied,ref)
     return result
 
@@ -96,10 +108,18 @@ def commit_cut(editor,plan):
     regions={key:replace(r,member_feature_ids=tuple(child for fid in r.member_feature_ids for child in plan.children.get(fid,(fid,)))) for key,r in p.regions.items()}
     validate_regions(regions.values(),p.dataset,ids)
     commands=[Command('custom_features','',plan.before,plan.after)]
-    for parent,children in plan.children.items():
-        owner=p.ownership.get(parent)
-        if owner:
-            commands.append(Command('owner',parent,owner,None))
-            commands.extend(Command('owner',fid,None,owner) for fid in children)
+    if getattr(editor, 'timeline_enabled', False):
+        for frame in p.timeline.sorted_frames():
+            for parent,children in plan.children.items():
+                owner=frame.ownership.get(parent)
+                if owner:
+                    commands.append(Command('owner',parent,owner,None,frame_id=frame.frame_id))
+                    commands.extend(Command('owner',fid,None,owner,frame_id=frame.frame_id) for fid in children)
+    else:
+        for parent,children in plan.children.items():
+            owner=p.ownership.get(parent)
+            if owner:
+                commands.append(Command('owner',parent,owner,None))
+                commands.extend(Command('owner',fid,None,owner) for fid in children)
     commands.extend(Command('region',key,p.regions[key],r) for key,r in regions.items() if r!=p.regions[key])
-    return editor._execute(CommandGroup(tuple(commands),'自由手绘切割'))
+    return editor._execute(CommandGroup(tuple(commands),'自由手绘切割',origin_frame_id=getattr(editor, 'active_frame_id', None)))

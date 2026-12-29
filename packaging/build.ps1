@@ -27,7 +27,7 @@ try {
             $Python = & py -3.12 -c 'import sys; print(sys.executable)'
         }
     }
-    & $Python -c 'import sys,struct; assert sys.version_info[:2]==(3,12) and struct.calcsize("P")==8'
+    & $Python -c 'import sys; assert sys.version_info[:2]==(3,12) and sys.maxsize>2**32'
     Assert-WorldForgeExit '检查 Python 3.12 x64'
     $env:PYTHONUTF8='1'
     $env:PYTHONDONTWRITEBYTECODE='1'

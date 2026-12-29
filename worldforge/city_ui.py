@@ -106,8 +106,10 @@ class CityDock(QDockWidget):
         if not ready or ed.stroke_active or not self.isVisible():
             return
         p = ed.project
-        signature = (tuple((c,ed.city_owner(c.city_id)) for c in p.cities.values()),
-                     tuple(p.capitals.items()),tuple((k,c.name) for k,c in p.countries.items()))
+        signature = (p.timeline.active_frame_id,
+                     tuple((c,ed.city_owner(c.city_id)) for c in p.cities.values()),
+                     tuple(p.capitals.items()),
+                     tuple((k,p.display_country(k).name) for k in p.countries))
         if force or self.snapshot!=signature:
             self.snapshot = signature
             self.rebuild()
@@ -181,7 +183,8 @@ class CityDock(QDockWidget):
             if any(k.startswith('ne:') for k in p.cities):
                 self.load_catalogue()
             for cid,c in p.cities.items():
-                owner = p.countries.get(ed.city_owner(cid))
+                owner_id = ed.city_owner(cid)
+                owner = p.display_country(owner_id) if owner_id in p.countries else None
                 country = owner.name if owner else '未归属'
                 kind = 'capital' if cid in caps else 'important' if c.importance else 'city'
                 if scope not in ('all',kind):
@@ -234,7 +237,7 @@ class CityDock(QDockWidget):
         is_cap = bool(owner and p.capitals.get(owner)==key)
         if is_cap:
             self.buttons['capital'].setText('取消首都')
-        country = p.countries[owner].name if owner else ('未归属' if fid else '未落在地块内')
+        country = p.display_country(owner).name if owner in p.countries else ('未归属' if fid else '未落在地块内')
         status = ('重要' if c.importance else '普通') if saved else '未加入'
         lines = [f'{c.name} · {country}', ('首都 · ' if is_cap else '')+status+
                  f'   {c.lon:.4f}°, {c.lat:.4f}°']
@@ -290,7 +293,7 @@ class CityDock(QDockWidget):
             owner = p.ownership.get(fid)
             if action=='capital' and owner:
                 old = p.capitals.get(owner)
-                if old and old!=key and not self.confirm(f'将{p.countries[owner].name}的首都从{p.cities[old].name}迁到{c.name}？'):
+                if old and old!=key and not self.confirm(f'将{p.display_country(owner).name}的首都从{p.cities[old].name}迁到{c.name}？'):
                     return
             if not saved:
                 key,event = ed.create_city(c.name,c.lon,c.lat,fid,city_id=key,

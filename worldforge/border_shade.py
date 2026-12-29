@@ -17,7 +17,7 @@ DEFAULT_STRENGTH = 10
 
 def _identity(project, cid, faction):
     # Unaligned countries share a palette colour, never an identity.
-    fid = project.countries[cid].faction_id if faction else None
+    fid = project.display_country(cid).faction_id if faction else None
     return ('faction', fid) if fid else ('country', cid)
 
 
@@ -364,7 +364,7 @@ class BorderShade:
         action.toggled.connect(refresh)
 
     def request(self, key, pm, rect):
-        if self.view._render_interacting:
+        if self.view._render_interacting or getattr(self.view, '_timeline_playing', False):
             return
         if key in self.deferred:
             if self.engine.total_bytes + TILE_SIZE**2*4 > self.engine.max_bytes:
@@ -379,7 +379,7 @@ class BorderShade:
                 self.timer.start(12)
 
     def _pump(self):
-        if self.view._render_interacting or not self.active:
+        if self.view._render_interacting or getattr(self.view, '_timeline_playing', False) or not self.active:
             self.cancel()
             return
         # Give the current LOD priority over masks, including after fallback.

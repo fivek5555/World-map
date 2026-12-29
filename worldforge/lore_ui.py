@@ -645,9 +645,13 @@ class CountryLorePage(_LorePageBase):
         self.jump_capital_btn = QPushButton("查看首都档案")
         self.jump_capital_btn.setObjectName("link-btn")
         self.jump_capital_btn.clicked.connect(self._jump_capital)
+        self.era_override_btn = QPushButton("本年份国名/颜色覆写")
+        self.era_override_btn.setObjectName("link-btn")
+        self.era_override_btn.clicked.connect(self._edit_era_override)
         quick_row.addWidget(self.locate_btn)
         quick_row.addWidget(self.jump_faction_btn)
         quick_row.addWidget(self.jump_capital_btn)
+        quick_row.addWidget(self.era_override_btn)
         quick_row.addStretch()
         sum_lay.addLayout(quick_row)
         dlay.addWidget(sum_card)
@@ -772,10 +776,12 @@ class CountryLorePage(_LorePageBase):
             self.listing.clear()
             selected_row = -1
             for idx, (cid, c) in enumerate(p.countries.items()):
+                dc = p.display_country(cid)
                 mark = " · 已建档" if cid in p.lore.countries else ""
-                item = QListWidgetItem(symbol_icon(c.color, c.emblem, self.devicePixelRatioF()), f"{c.name}{mark}")
+                ov_mark = " [本年覆写]" if dc.name != c.name or dc.color != c.color else ""
+                item = QListWidgetItem(symbol_icon(dc.color, dc.emblem, self.devicePixelRatioF()), f"{dc.name}{ov_mark}{mark}")
                 item.setData(ROLE, cid)
-                item.setToolTip(f"{c.name} ({c.color})")
+                item.setToolTip(f"{dc.name} ({dc.color})" + (f"\n基准：{c.name} ({c.color})" if ov_mark else ""))
                 self.listing.addItem(item)
                 if cid == self._current_id:
                     selected_row = idx
@@ -798,7 +804,8 @@ class CountryLorePage(_LorePageBase):
         self.empty_hint.setVisible(False)
         self.detail_box.setVisible(True)
 
-        c = p.countries[cid]
+        base_c = p.countries[cid]
+        c = p.display_country(cid)
         counts = p.counts()
         faction = p.factions.get(c.faction_id) if c.faction_id else None
         cap_id = p.capitals.get(cid)
@@ -819,7 +826,7 @@ class CountryLorePage(_LorePageBase):
             pm.fill(QColor(c.color))
             self.flag_label.setPixmap(pm)
 
-        self.name_label.setText(c.name)
+        self.name_label.setText(c.name + (f"（基准：{base_c.name}）" if c.name != base_c.name else ""))
         self.meta_label.setText(
             f"配色：{c.color.upper()}   ·   阵营：{faction.name if faction else '无阵营'}   ·   "
             f"首都：{cap.name if cap else '未设定'}\n"
@@ -827,6 +834,7 @@ class CountryLorePage(_LorePageBase):
         )
         self.jump_faction_btn.setVisible(faction is not None)
         self.jump_capital_btn.setVisible(cap is not None)
+        self.era_override_btn.setVisible(ed.timeline_enabled)
 
         # 刷新关联芯片（只读）
         self.terms_chips.clear()
@@ -942,6 +950,10 @@ class CountryLorePage(_LorePageBase):
     def _open_country_terms(self):
         if self._current_id:
             self.win.navigate("terms_country", self._current_id)
+
+    def _edit_era_override(self):
+        if self._current_id and hasattr(self.host, "open_timeline_frame_editor"):
+            self.host.open_timeline_frame_editor(initial_tab=1, initial_country_id=self._current_id)
 
 
 # ============================================================================
@@ -1785,8 +1797,10 @@ class _TermsSubPage(_LorePageBase):
         self.end_edit.setMaxLength(MAX_DATE_TEXT)
         self.end_edit.setPlaceholderText("例如：至今 / 1952 年")
         self.sort_key_edit = QLineEdit()
-        self.sort_key_edit.setPlaceholderText("可选整数（如 1945、-202），便于按年份重排")
-        self.current_chk = QCheckBox("标记为该国「当前在任」领导人")
+        self.sort_key_edit.setPlaceholderText("可选整数（如 1945 或 194504），与时间轴刻度保持一致")
+        self.end_sort_key_edit = QLineEdit()
+        self.end_sort_key_edit.setPlaceholderText("可选结束排序键（如 1953 或 195301）；留空按同职务下任自动推算")
+        self.current_chk = QCheckBox("标记为该国「当前在任」领导人（单帧模式生效）")
         self.notes_edit = QPlainTextEdit()
         self.notes_edit.setMinimumHeight(110)
         self.notes_edit.setPlaceholderText("任期执政重点、政权更迭背景或政变说明…")
@@ -1797,7 +1811,8 @@ class _TermsSubPage(_LorePageBase):
         form.addRow("任职人姓名（兜底）", self.holder_edit)
         form.addRow("任期开始", self.start_edit)
         form.addRow("任期结束", self.end_edit)
-        form.addRow("数值排序键", self.sort_key_edit)
+        form.addRow("起始排序键", self.sort_key_edit)
+        form.addRow("结束排序键", self.end_sort_key_edit)
         form.addRow("", self.current_chk)
         form.addRow("任期备注", self.notes_edit)
         card_lay.addLayout(form)
@@ -1819,7 +1834,7 @@ class _TermsSubPage(_LorePageBase):
         self.down_btn.clicked.connect(lambda: self._move_term(1))
         self.sort_btn.clicked.connect(self._sort_by_key)
         self.jump_person_btn.clicked.connect(self._jump_person)
-        for w in (self.office_edit, self.holder_edit, self.start_edit, self.end_edit, self.sort_key_edit):
+        for w in (self.office_edit, self.holder_edit, self.start_edit, self.end_edit, self.sort_key_edit, self.end_sort_key_edit):
             w.textChanged.connect(self._on_field_edited)
         self.notes_edit.textChanged.connect(self._on_field_edited)
         self.country_combo.currentIndexChanged.connect(self._on_field_edited)
@@ -2002,6 +2017,7 @@ class _TermsSubPage(_LorePageBase):
             self.start_edit.setText(term.start_date)
             self.end_edit.setText(term.end_date)
             self.sort_key_edit.setText("" if term.sort_key is None else str(term.sort_key))
+            self.end_sort_key_edit.setText("" if term.end_sort_key is None else str(term.end_sort_key))
             self.current_chk.setChecked(term.is_current)
             self.notes_edit.setPlainText(term.notes)
             self.jump_person_btn.setEnabled(term.person_id is not None)
@@ -2017,7 +2033,8 @@ class _TermsSubPage(_LorePageBase):
             return False
         self.host.map_view.finish_stroke()
         try:
-            sk = _parse_optional_int(self.sort_key_edit.text(), "任期排序值")
+            sk = _parse_optional_int(self.sort_key_edit.text(), "任期起始排序值")
+            esk = _parse_optional_int(self.end_sort_key_edit.text(), "任期结束排序值")
             event = self.host.editor.update_term(
                 self._current_id,
                 country_id=self.country_combo.currentData(),
@@ -2027,6 +2044,7 @@ class _TermsSubPage(_LorePageBase):
                 start_date=self.start_edit.text(),
                 end_date=self.end_edit.text(),
                 sort_key=sk,
+                end_sort_key=esk,
                 is_current=self.current_chk.isChecked(),
                 notes=self.notes_edit.toPlainText(),
             )
@@ -3619,6 +3637,40 @@ QLabel#dossier-section {
     font-size: 12px;
     font-weight: bold;
 }
+QLabel#dossier-era-badge {
+    background: #273341;
+    border: 1px solid #9E834B;
+    border-radius: 4px;
+    color: #E6BC68;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-weight: bold;
+}
+QLabel#dossier-archived-badge {
+    background: #3A2C22;
+    border: 1px solid #B58848;
+    border-radius: 4px;
+    color: #F0C97A;
+    padding: 2px 7px;
+    font-size: 11px;
+    font-weight: bold;
+}
+QCheckBox#dossier-filter-chk {
+    color: #9EB0C0;
+    font-size: 11px;
+    spacing: 5px;
+}
+QCheckBox#dossier-filter-chk::indicator {
+    width: 13px;
+    height: 13px;
+    border-radius: 3px;
+    border: 1px solid #5B6E82;
+    background: #1C242D;
+}
+QCheckBox#dossier-filter-chk::indicator:checked {
+    background: #E6BC68;
+    border-color: #E6BC68;
+}
 QFrame#dossier-portrait {
     background: #151D26;
     border: 2px solid #9E834B;
@@ -4051,6 +4103,7 @@ class CountryDossierDialog(QDialog):
         self._selected_term_id: str | None = None
         self._leader_bio_expanded = False
         self._country_bio_expanded = False
+        self._filter_events_until_frame = False
         self._history: list[tuple[str, str]] = []
         self._drag_offset: QPoint | None = None
 
@@ -4086,13 +4139,22 @@ class CountryDossierDialog(QDialog):
         hlay.addWidget(self.flag_lbl)
 
         title_col = QVBoxLayout()
-        title_col.setSpacing(1)
+        title_col.setSpacing(2)
+        name_row = QHBoxLayout()
+        name_row.setContentsMargins(0, 0, 0, 0)
+        name_row.setSpacing(6)
         self.country_name_lbl = QLabel()
         self.country_name_lbl.setObjectName("dossier-country-name")
+        self.frame_badge_lbl = QLabel()
+        self.frame_badge_lbl.setObjectName("dossier-era-badge")
+        self.frame_badge_lbl.setVisible(False)
+        name_row.addWidget(self.country_name_lbl)
+        name_row.addWidget(self.frame_badge_lbl)
+        name_row.addStretch()
         self.official_name_lbl = QLabel()
         self.official_name_lbl.setObjectName("dossier-official")
         self.official_name_lbl.setWordWrap(True)
-        title_col.addWidget(self.country_name_lbl)
+        title_col.addLayout(name_row)
         title_col.addWidget(self.official_name_lbl)
         hlay.addLayout(title_col, 1)
 
@@ -4226,6 +4288,10 @@ class CountryDossierDialog(QDialog):
         map_row.addWidget(self.capital_btn)
         map_row.addWidget(self.map_stats_lbl, 1)
         icol.addLayout(map_row)
+        self.archived_badge_lbl = QLabel("历史归档 · 当前年份无领土")
+        self.archived_badge_lbl.setObjectName("dossier-archived-badge")
+        self.archived_badge_lbl.setVisible(False)
+        icol.addWidget(self.archived_badge_lbl, 0, Qt.AlignmentFlag.AlignLeft)
         icol.addStretch()
         clay.addLayout(icol, 1)
         blay.addWidget(core)
@@ -4279,9 +4345,18 @@ class CountryDossierDialog(QDialog):
         self.scroll_lay.addWidget(self.country_bio_bar)
         self.scroll_lay.addWidget(self.country_bio_lbl)
 
+        ev_row = QHBoxLayout()
+        ev_row.setContentsMargins(0, 2, 0, 0)
         self.events_head = QLabel("相关历史年表")
         self.events_head.setObjectName("dossier-section")
-        self.scroll_lay.addWidget(self.events_head)
+        self.events_filter_chk = QCheckBox("仅显示截至当前年份")
+        self.events_filter_chk.setObjectName("dossier-filter-chk")
+        self.events_filter_chk.setVisible(False)
+        self.events_filter_chk.toggled.connect(self._on_events_filter_toggled)
+        ev_row.addWidget(self.events_head)
+        ev_row.addStretch()
+        ev_row.addWidget(self.events_filter_chk)
+        self.scroll_lay.addLayout(ev_row)
         self.events_container = QVBoxLayout()
         self.events_container.setSpacing(4)
         self.scroll_lay.addLayout(self.events_container)
@@ -4345,9 +4420,18 @@ class CountryDossierDialog(QDialog):
         flay.addWidget(self.faction_summary_head)
         flay.addWidget(self.faction_summary_lbl)
 
+        fev_row = QHBoxLayout()
+        fev_row.setContentsMargins(0, 2, 0, 0)
         self.faction_events_head = QLabel("相关历史年表")
         self.faction_events_head.setObjectName("dossier-section")
-        flay.addWidget(self.faction_events_head)
+        self.faction_events_filter_chk = QCheckBox("仅显示截至当前年份")
+        self.faction_events_filter_chk.setObjectName("dossier-filter-chk")
+        self.faction_events_filter_chk.setVisible(False)
+        self.faction_events_filter_chk.toggled.connect(self._on_events_filter_toggled)
+        fev_row.addWidget(self.faction_events_head)
+        fev_row.addStretch()
+        fev_row.addWidget(self.faction_events_filter_chk)
+        flay.addLayout(fev_row)
         self.faction_events_container = QVBoxLayout()
         self.faction_events_container.setSpacing(4)
         flay.addLayout(self.faction_events_container)
@@ -4407,9 +4491,18 @@ class CountryDossierDialog(QDialog):
         slay.addWidget(self.city_history_head)
         slay.addWidget(self.city_history_lbl)
 
+        cev_row = QHBoxLayout()
+        cev_row.setContentsMargins(0, 2, 0, 0)
         self.city_events_head = QLabel("相关历史年表")
         self.city_events_head.setObjectName("dossier-section")
-        slay.addWidget(self.city_events_head)
+        self.city_events_filter_chk = QCheckBox("仅显示截至当前年份")
+        self.city_events_filter_chk.setObjectName("dossier-filter-chk")
+        self.city_events_filter_chk.setVisible(False)
+        self.city_events_filter_chk.toggled.connect(self._on_events_filter_toggled)
+        cev_row.addWidget(self.city_events_head)
+        cev_row.addStretch()
+        cev_row.addWidget(self.city_events_filter_chk)
+        slay.addLayout(cev_row)
         self.city_events_container = QVBoxLayout()
         self.city_events_container.setSpacing(4)
         slay.addLayout(self.city_events_container)
@@ -4584,12 +4677,36 @@ class CountryDossierDialog(QDialog):
             empty_ev.setObjectName("dossier-muted")
             container.addWidget(empty_ev)
 
+    def _on_events_filter_toggled(self, checked: bool):
+        if self._filter_events_until_frame == bool(checked):
+            return
+        self._filter_events_until_frame = bool(checked)
+        for chk in (self.events_filter_chk, self.faction_events_filter_chk, self.city_events_filter_chk):
+            chk.blockSignals(True)
+            chk.setChecked(self._filter_events_until_frame)
+            chk.blockSignals(False)
+        if self._mode and self._entity_id and self._entity_exists(self._mode, self._entity_id):
+            self._render_active()
+
+    def _sync_time_chrome(self, frame_date_text: str, has_timeline: bool):
+        self.frame_badge_lbl.setVisible(bool(frame_date_text))
+        self.frame_badge_lbl.setText(frame_date_text)
+        for chk in (self.events_filter_chk, self.faction_events_filter_chk, self.city_events_filter_chk):
+            chk.setVisible(has_timeline)
+            chk.blockSignals(True)
+            chk.setChecked(self._filter_events_until_frame)
+            chk.blockSignals(False)
+
     def _render_dossier(self):
         ed = self.host.editor
-        dossier = build_country_dossier(ed, self._entity_id)
+        dossier = build_country_dossier(
+            ed, self._entity_id,
+            filter_events_until_frame=self._filter_events_until_frame,
+        )
         self._dossier = dossier
         self._faction_dossier = None
         self._city_dossier = None
+        self._sync_time_chrome(dossier.frame_date_text, dossier.frame_sort_key is not None)
 
         if dossier.leaders:
             if self._selected_term_id is not None:
@@ -4605,9 +4722,13 @@ class CountryDossierDialog(QDialog):
         dpi = self.devicePixelRatioF()
         self.flag_lbl.setPixmap(_render_flag_pixmap(dossier.emblem, dossier.color, dpi))
         self.country_name_lbl.setText(dossier.name)
-        show_official = bool(dossier.official_name and dossier.official_name != dossier.name)
-        self.official_name_lbl.setVisible(show_official)
-        self.official_name_lbl.setText(dossier.official_name)
+        sub_parts = []
+        if dossier.official_name and dossier.official_name != dossier.name:
+            sub_parts.append(dossier.official_name)
+        if dossier.has_era_override and dossier.base_name and dossier.base_name != dossier.name:
+            sub_parts.append(f"基准名：{dossier.base_name}")
+        self.official_name_lbl.setVisible(bool(sub_parts))
+        self.official_name_lbl.setText(" · ".join(sub_parts))
 
         self.faction_btn.setVisible(True)
         if dossier.faction_id is not None:
@@ -4637,6 +4758,7 @@ class CountryDossierDialog(QDialog):
         cap_prefix = "" if dossier.capital_id else "首都：未设定 · "
         share_text = f"（{dossier.territory_share:.1f}%）" if dossier.parcel_count > 0 and dossier.territory_share > 0 else ""
         self.map_stats_lbl.setText(f"{cap_prefix}领土 {dossier.parcel_count} 块{share_text} · 城市 {dossier.city_count} 座")
+        self.archived_badge_lbl.setVisible(dossier.is_archived_in_frame)
 
         self._render_country_bio()
         self._populate_events(self.events_head, self.events_container, dossier.related_events, dossier.total_event_count)
@@ -4721,10 +4843,14 @@ class CountryDossierDialog(QDialog):
 
     def _render_faction_dossier(self):
         ed = self.host.editor
-        fd = build_faction_dossier(ed, self._entity_id)
+        fd = build_faction_dossier(
+            ed, self._entity_id,
+            filter_events_until_frame=self._filter_events_until_frame,
+        )
         self._faction_dossier = fd
         self._dossier = None
         self._city_dossier = None
+        self._sync_time_chrome(fd.frame_date_text, fd.frame_sort_key is not None)
 
         dpi = self.devicePixelRatioF()
         self.flag_lbl.setPixmap(_render_flag_pixmap(fd.emblem, fd.color, dpi))
@@ -4782,10 +4908,14 @@ class CountryDossierDialog(QDialog):
 
     def _render_city_dossier(self):
         ed = self.host.editor
-        cd = build_city_dossier(ed, self._entity_id)
+        cd = build_city_dossier(
+            ed, self._entity_id,
+            filter_events_until_frame=self._filter_events_until_frame,
+        )
         self._city_dossier = cd
         self._dossier = None
         self._faction_dossier = None
+        self._sync_time_chrome(cd.frame_date_text, cd.frame_sort_key is not None)
 
         dpi = self.devicePixelRatioF()
         self.flag_lbl.setPixmap(_render_city_badge(cd.is_capital, cd.importance, cd.owner_color, dpi))

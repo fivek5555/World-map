@@ -1,6 +1,6 @@
 # Windows x64 复建指南
 
-本次正式版基线为 v1.0.1-cityfix 的 3e7a3a5d84217a593b89261ba0e6d1d4f3f3d144，分支 feat/worldforge-v110-worldbuilding。在工程根目录启动 PowerShell。
+本次正式版基线为 v1.1.0 的 66fc85157e8a06b3d8ca14d75d07616d1f530b18，分支 feat/worldforge-v120-timeline。在工程根目录启动 PowerShell。
 
 ## 本机离线构建
 

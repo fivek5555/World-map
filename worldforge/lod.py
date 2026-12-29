@@ -417,8 +417,8 @@ class DetailController:
         faction_mode = view.display_mode=='faction'
         signature = (id(layer.features), tuple(sorted(project.ownership.items())),
                      tuple(sorted((cid,project.map_color(cid,faction_mode),
-                                   c.faction_id if faction_mode else None)
-                                  for cid,c in project.countries.items())),
+                                   project.display_country(cid).faction_id if faction_mode else None)
+                                  for cid in project.countries)),
                      tuple(sorted((key,r.member_feature_ids) for key,r in project.regions.items())),faction_mode)
         tile_engine = getattr(view, 'tile_engine', None)
         tiles_active = bool(tile_engine is not None and tile_engine.active())
@@ -426,7 +426,10 @@ class DetailController:
             prev_sig = self._signature
             self.rebuilds += 1
             self._signature = signature
-            dirty_countries_rect = QRectF()
+            dirty_rects = []
+            def mark_dirty(rect):
+                if rect is not None and not rect.isEmpty():
+                    dirty_rects.append(rect.adjusted(-1.0, -1.0, 1.0, 1.0))
             local = getattr(self,'local_features',None) is layer.features
             self.local_features = None
             full_tile_dirty = prev_sig is None or (not local and prev_sig[0] != signature[0])
@@ -442,13 +445,13 @@ class DetailController:
                             and shared is not None and shared[0] == members else
                             geometry_path(union_all([engine.feature_geometry(fid) for fid in sorted(members)])))
                     if previous is not None:
-                        dirty_countries_rect |= previous[1].boundingRect()
-                    dirty_countries_rect |= region_path.boundingRect()
+                        mark_dirty(previous[1].boundingRect())
+                    mark_dirty(region_path.boundingRect())
                     previous = (cachekey, region_path)
                     self.region_cache[key] = previous
                 path.addPath(previous[1])
             for key in set(self.region_cache)-set(project.regions):
-                dirty_countries_rect |= self.region_cache.pop(key)[1].boundingRect()
+                mark_dirty(self.region_cache.pop(key)[1].boundingRect())
             if project.custom_features is None:
                 self._cow_units_pending = None
                 for stale in [key for key in self.items if key.startswith('unit:')]:
@@ -480,7 +483,7 @@ class DetailController:
             for key in [k for k in self.items if k.startswith('country:') and k.split(':')[1] not in engine.countries]:
                 removed_item = self.items.pop(key)
                 if not full_tile_dirty:
-                    dirty_countries_rect = dirty_countries_rect.united(removed_item.boundingRect())
+                    mark_dirty(removed_item.boundingRect())
                 view.scene().removeItem(removed_item)
             borders = dict(engine.countries)
             if faction_mode:
@@ -491,25 +494,25 @@ class DetailController:
             for key in [k for k in self.items if k.startswith('border:') and k[7:] not in borders]:
                 removed_item = self.items.pop(key)
                 if not full_tile_dirty:
-                    dirty_countries_rect = dirty_countries_rect.united(removed_item.boundingRect())
+                    mark_dirty(removed_item.boundingRect())
                 view.scene().removeItem(removed_item)
             # Equal RGB values do not imply the same border identity.
             old_groups = {cid: fid for cid, _, fid in prev_sig[2]} if prev_sig and faction_mode else {}
             for cid, shape in engine.countries.items():
-                if faction_mode and not full_tile_dirty and old_groups.get(cid) != project.countries[cid].faction_id:
+                if faction_mode and not full_tile_dirty and old_groups.get(cid) != project.display_country(cid).faction_id:
                     x0, y0, x1, y1 = shape.geometry.bounds
-                    dirty_countries_rect |= QRectF(x0, -y1, x1-x0, y1-y0)
+                    mark_dirty(QRectF(x0, -y1, x1-x0, y1-y0))
                 key = (id(shape),shape.members)
                 previous = self.country_cache.get(cid)
                 item_key = 'country:' + cid
                 if previous is None or previous[0] != key:
                     if not full_tile_dirty and previous is not None:
-                        dirty_countries_rect = dirty_countries_rect.united(previous[1].boundingRect())
+                        mark_dirty(previous[1].boundingRect())
                     exact_p = geometry_path(shape.geometry)
                     disp_p = _build_country_display_paths(shape, exact_p)
                     self.country_cache[cid] = (key, exact_p, disp_p)
                     if not full_tile_dirty:
-                        dirty_countries_rect = dirty_countries_rect.united(exact_p.boundingRect())
+                        mark_dirty(exact_p.boundingRect())
                     for stale in [k for k in self.items if k.startswith('country:'+cid+':')]:
                         view.scene().removeItem(self.items.pop(stale))
                     changed_geom = True
@@ -526,11 +529,11 @@ class DetailController:
                 if fresh or item.brush().color() != brush:
                     item.setBrush(brush)
                     if not full_tile_dirty:
-                        dirty_countries_rect = dirty_countries_rect.united(exact_p.boundingRect())
+                        mark_dirty(exact_p.boundingRect())
             for cid,shape in borders.items():
                 key = (id(shape), shape.members)
                 outer = cid.startswith('bloc-')
-                internal = faction_mode and not outer and project.countries[cid].faction_id
+                internal = faction_mode and not outer and project.display_country(cid).faction_id
                 width = 2.6 if outer else (.75 if internal else 1.6)
                 # 按国家增量维护国界图元：大国按 10° 格按需裁线，LOD0 过滤微岛。
                 b_prev = self.border_cache.get(cid)
@@ -551,9 +554,9 @@ class DetailController:
                         b_index = None
                     self.border_cache[cid] = (key, b_exact, b_lod0, b_lod1, b_index)
                     if outer and not full_tile_dirty:
-                        dirty_countries_rect |= b_exact.boundingRect()
+                        mark_dirty(b_exact.boundingRect())
                         if b_prev:
-                            dirty_countries_rect |= b_prev[1].boundingRect()
+                            mark_dirty(b_prev[1].boundingRect())
                     b_item = self.item(b_key, 15 if outer else 14)
                     b_item.setPath(b_exact)
                     b_item.lod0_path = b_lod0
@@ -566,12 +569,12 @@ class DetailController:
                     pen.setWidthF(width)
                     b_item.setPen(pen)
                     if not full_tile_dirty:
-                        dirty_countries_rect |= b_item.path().boundingRect()
+                        mark_dirty(b_item.path().boundingRect())
             if tile_engine is not None:
                 if full_tile_dirty:
                     tile_engine.invalidate_all()
-                elif not dirty_countries_rect.isEmpty():
-                    tile_engine.invalidate_rect(dirty_countries_rect.adjusted(-1.0, -1.0, 1.0, 1.0))
+                elif dirty_rects:
+                    tile_engine.invalidate_rects(dirty_rects, keep_fallback=bool(getattr(view, '_timeline_switching', False)))
                 if tiles_active:
                     view.viewport().update()
         if self.level == 2 and self._cow_units_pending is not None and not tiles_active:

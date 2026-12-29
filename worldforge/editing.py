@@ -50,6 +50,11 @@ class EditingMixin(VisualizationMixin):
             action.triggered.connect(lambda checked=False,fn=callback:fn())
             project_menu.addAction(action)
             self.project_actions[key]=action
+        project_menu.addSeparator()
+        self.export_animation_action=QAction("导出演变动画…",self)
+        self.export_animation_action.setToolTip("将多时间节点疆域演变导出为 MP4 视频或无损 PNG 序列帧")
+        self.export_animation_action.triggered.connect(self.export_timeline_animation)
+        project_menu.addAction(self.export_animation_action)
         self.undo_action=QAction("撤销",self)
         self.undo_action.setShortcut(QKeySequence("Ctrl+Z"))
         self.undo_action.triggered.connect(lambda:self._apply_edit(self.editor.undo()))
@@ -85,11 +90,22 @@ class EditingMixin(VisualizationMixin):
         self.works_action.setEnabled(ready and not self.editor.stroke_active)
         if hasattr(self,'lore_action'):
             self.lore_action.setEnabled(ready and not self.editor.stroke_active)
+        if hasattr(self,'timeline_action'):
+            self.timeline_action.setEnabled(ready and not self.editor.stroke_active)
+        if hasattr(self,'export_animation_action'):
+            can_anim = (
+                ready
+                and not self.editor.stroke_active
+                and self.editor.timeline_enabled
+                and len(self.editor.project.timeline.frames) >= 2
+            )
+            self.export_animation_action.setEnabled(can_anim)
         self.display_selector.setEnabled(self._is_map_ready() and not self.editor.stroke_active)
         self._refresh_title()
         self.refresh_references()
         self.refresh_regions()
         self._refresh_lore_window()
+        self._refresh_timeline_dock()
 
     def _refresh_title(self):
         title=f"WorldForge v{__version__}"
@@ -103,9 +119,99 @@ class EditingMixin(VisualizationMixin):
             title+=f" — {self.project_path.name}"
         elif getattr(self,'container_path',None):
             title+=f" — {self.container_path.name}"
+        active_frame = self.editor.active_frame if getattr(self.editor, 'timeline_enabled', False) else None
+        if active_frame is not None:
+            title += f" [{active_frame.date_text}]"
         if self.editor.dirty or any(ws.editor.dirty for key,ws in getattr(self,'geographies',{}).items() if key!=getattr(self,'active_geography',None)):
             title+=" *"
         self.setWindowTitle(title)
+
+    def _refresh_timeline_dock(self):
+        dock = getattr(self, 'timeline_dock', None)
+        if dock is not None:
+            try:
+                dock.refresh()
+            except RuntimeError:
+                self.timeline_dock = None
+
+    def _sync_timeline_dock_visibility(self):
+        dock = getattr(self, 'timeline_dock', None)
+        if dock is None:
+            return
+        try:
+            if dock.is_playing:
+                dock.stop_playback()
+            dock.refresh()
+            if self.editor.timeline_enabled:
+                dock.show()
+            else:
+                dock.hide()
+        except RuntimeError:
+            self.timeline_dock = None
+
+    def _prepare_before_frame_switch(self) -> bool:
+        self.map_view.finish_stroke()
+        if not self._is_editor_ready():
+            return False
+        if self._has_lore_unsaved_draft():
+            return self._resolve_lore_drafts_before_save()
+        return True
+
+    def _stop_timeline_playback(self):
+        dock = getattr(self, 'timeline_dock', None)
+        if dock is not None:
+            try:
+                if dock.is_playing:
+                    dock.stop_playback()
+            except RuntimeError:
+                self.timeline_dock = None
+
+    def _refresh_frame_switch_ui(self):
+        """切帧轻量刷新：仅刷新随时间节点变化的面板与状态，跳过不变的参考图/地区/显示绑定。"""
+        ready = self._is_editor_ready()
+        self.country_panel.refresh(self.editor, ready, len(self.map_view.selected_ids))
+        if hasattr(self, 'city_dock'):
+            self.city_dock.refresh(ready)
+        if hasattr(self, 'faction_dock'):
+            self.faction_dock.refresh(ready)
+        self._refresh_title()
+        self._refresh_lore_window()
+        self._refresh_timeline_dock()
+
+    def switch_to_timeline_frame(self, frame_id: str, *, from_playback: bool = False) -> bool:
+        if not self._is_editor_ready() or not self.editor.timeline_enabled:
+            return False
+        if not from_playback and not self._prepare_before_frame_switch():
+            return False
+        if frame_id == self.editor.active_frame_id:
+            return True
+        faction_mode = self.map_view.display_mode == 'faction'
+        event = self.editor.switch_timeline_frame(frame_id, faction_mode=faction_mode)
+        self.map_view._timeline_switching = True
+        try:
+            if event.city_ids:
+                self.map_view.city_overlay.change(event.city_ids)
+            if event.feature_ids:
+                self.map_view.refresh_features("ADM1", event.feature_ids, keep_fallback=True)
+            self.map_view.sync_politics()
+        finally:
+            self.map_view._timeline_switching = False
+        self._refresh_frame_switch_ui()
+        layer = self.map_view.layers.get("ADM1")
+        feature = layer.features.get(self.map_view.selected_id) if layer else None
+        self._selection_changed(feature)
+        if not from_playback and self.editor.active_frame is not None:
+            self.statusBar().showMessage(f"已切换时间节点 · {self.editor.active_frame.date_text}", 3000)
+        return True
+
+    def export_timeline_animation(self):
+        from .timeline_export import export_timeline_animation
+        return export_timeline_animation(self)
+
+    def open_timeline_frame_editor(self, *, initial_tab=0, initial_country_id=None):
+        dock = getattr(self, 'timeline_dock', None)
+        if dock is not None and self.editor.timeline_enabled:
+            dock.open_edit_frame_dialog(initial_tab=initial_tab, initial_country_id=initial_country_id)
 
     def _refresh_lore_window(self):
         win = getattr(self, 'lore_window', None)
@@ -216,7 +322,7 @@ class EditingMixin(VisualizationMixin):
             v.lod.scale_changed()
             v.political.update_labels()
             v.viewport().update()
-        name = self.editor.project.countries[country_id].name
+        name = self.editor.project.display_country(country_id).name
         self.statusBar().showMessage(f'已选中并定位国家 · {name}' if rects else f'已选中当前国家 · {name}（尚无领土）', 4000)
         return True
 
@@ -238,6 +344,15 @@ class EditingMixin(VisualizationMixin):
         return True
 
     def _apply_edit(self,event):
+        if event.timeline_meta_only:
+            # 仅修改时间节点元信息/刻度或启停空改动，严禁触发地图几何、瓦片缓存或国名/城市重排
+            ready = self._is_editor_ready()
+            self.undo_action.setEnabled(ready and self.editor.can_undo)
+            self.redo_action.setEnabled(ready and self.editor.can_redo)
+            self._refresh_title()
+            self._refresh_lore_window()
+            self._refresh_timeline_dock()
+            return
         if event.lore_only:
             # 世界观文本/档案变更严禁触发地图几何、瓦片缓存或国名/城市重排
             ready = self._is_editor_ready()
@@ -245,6 +360,7 @@ class EditingMixin(VisualizationMixin):
             self.redo_action.setEnabled(ready and self.editor.can_redo)
             self._refresh_title()
             self._refresh_lore_window()
+            self._refresh_timeline_dock()
             return
         if event.art_only:
             ready = self._is_editor_ready()
@@ -255,6 +371,7 @@ class EditingMixin(VisualizationMixin):
             self.redo_action.setEnabled(ready and self.editor.can_redo)
             self._refresh_title()
             self._refresh_lore_window()
+            self._refresh_timeline_dock()
             return
         if event.city_ids:
             self.map_view.city_overlay.change(event.city_ids)
@@ -266,6 +383,23 @@ class EditingMixin(VisualizationMixin):
             self._refresh_title()
             self.city_dock.refresh(ready)
             self._refresh_lore_window()
+            self._refresh_timeline_dock()
+            return
+        if (not event.feature_ids and not event.geometry_changed
+                and not event.city_ids and event.switch_to_frame_id is None):
+            # 仅修改了非当前活动帧的归属/阵营/覆写（如同步后续帧），当前画面像素零变更
+            self._refresh_editor_ui()
+            return
+        if event.switch_to_frame_id is not None and not event.geometry_changed:
+            if event.feature_ids:
+                self.map_view.refresh_features("ADM1", event.feature_ids)
+            self.map_view.sync_politics()
+            self._refresh_editor_ui()
+            layer = self.map_view.layers.get("ADM1")
+            feature = layer.features.get(self.map_view.selected_id) if layer else None
+            self._selection_changed(feature)
+            if self.editor.active_frame is not None:
+                self.statusBar().showMessage(f"已自动定位到时间节点 · {self.editor.active_frame.date_text}", 3500)
             return
         self.map_view.refresh_features("ADM1",event.feature_ids)
         self.map_view.set_political_project(self.editor.project)
@@ -275,12 +409,16 @@ class EditingMixin(VisualizationMixin):
         self._selection_changed(feature)
 
     def _replace_editor(self,editor):
+        dock = getattr(self, 'timeline_dock', None)
+        if dock is not None and dock.is_playing:
+            dock.stop_playback()
         self.map_view.cancel_stroke()
         affected=set(self.editor.project.ownership)|set(editor.project.ownership)
         self.editor=editor
         self.map_view.layers["ADM1"].style=TerritoryStyle(editor)
         self.map_view.layers["ADM1"].style.faction_mode = self.map_view.display_mode == 'faction'
         self._apply_edit(Change(frozenset(affected),True))
+        self._sync_timeline_dock_visibility()
 
     def create_country(self,name,color):
         if not self._is_editor_ready():
@@ -362,8 +500,16 @@ class EditingMixin(VisualizationMixin):
         if current is None or not self._is_editor_ready():
             return False
         count=self.editor.project.counts()[current.country_id]
-        answer=QMessageBox.question(self,"删除架空国家",
-            f"删除“{current.name}”？其 {count} 个行政区将恢复无归属。此操作可整项撤销。",
+        prompt = f"删除“{current.name}”？其 {count} 个行政区将恢复无归属。此操作可整项撤销。"
+        if self.editor.timeline_enabled:
+            frame_cnt = self.editor.country_frame_count(current.country_id)
+            if frame_cnt > 1 or len(self.editor.project.timeline.frames) > 1:
+                prompt = (
+                    f"彻底删除国家“{current.name}”？\n"
+                    f"该国在时间轴的 {frame_cnt} 个时间节点中拥有记录，删除将同步清理所有节点的领土、阵营、首都、年代覆写及世界观档案（可整项撤销）。\n\n"
+                    f"提示：若仅表示该国在当前年份灭亡或尚未建国，请直接清空本年份领土，无需删除国家。"
+                )
+        answer=QMessageBox.question(self,"删除架空国家",prompt,
             QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)
         if answer!=QMessageBox.StandardButton.Yes:
             return False
@@ -404,6 +550,7 @@ class EditingMixin(VisualizationMixin):
         return answer==QMessageBox.StandardButton.Discard
 
     def new_project(self):
+        self._stop_timeline_playback()
         self.map_view.finish_stroke()
         if not self._is_editor_ready() or not self._confirm_unsaved():
             return False
@@ -425,6 +572,7 @@ class EditingMixin(VisualizationMixin):
         return project
 
     def open_project(self,path=None):
+        self._stop_timeline_playback()
         self.map_view.finish_stroke()
         if not self._is_editor_ready():
             return False
@@ -465,6 +613,7 @@ class EditingMixin(VisualizationMixin):
         return True
 
     def save_project(self,path=None,*,save_as=False,_drafts_checked=False):
+        self._stop_timeline_playback()
         self.map_view.finish_stroke()
         if not self._is_editor_ready():
             return False

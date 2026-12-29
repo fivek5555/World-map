@@ -46,6 +46,8 @@ def _write_map_entities(project, payload):
     write(project,payload)
     from .lore import write_lore
     write_lore(project,payload)
+    from .timeline import write_timeline
+    write_timeline(project,payload)
     # Keep legacy records byte-compatible when the project has no factions.
     for country in payload['countries']:
         if country['faction_id'] is None:
@@ -60,7 +62,7 @@ def _write_map_entities(project, payload):
 
 def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow_cow=False):
     fields = {"dataset", "countries", "ownership", "current_country_id"}
-    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers', 'regions', 'custom_features', 'context_visibility', 'factions','cities','capitals','works','display','lore'}:
+    if not isinstance(payload, dict) or not fields.issubset(payload) or set(payload)-fields-{'geography_metadata', 'reference_layers', 'regions', 'custom_features', 'context_visibility', 'factions','cities','capitals','works','display','lore','timeline'}:
         raise ProjectError("项目字段不完整或无法识别")
     metadata = payload["dataset"]
     if not isinstance(metadata, dict):
@@ -240,8 +242,13 @@ def _validate_payload(payload, expected_dataset=None, feature_ids=None, *, allow
         lore = read_lore(payload,countries,factions,cities,art_size=art_size)
     except (TypeError,ValueError,OverflowError) as exc:
         raise ProjectError(str(exc)) from exc
+    from .timeline import read_timeline
+    try:
+        timeline = read_timeline(payload,dataset,countries,factions,cities,feature_ids,dict(owners),capitals)
+    except (TypeError,ValueError,OverflowError) as exc:
+        raise ProjectError(str(exc)) from exc
     return Project(dataset,countries,dict(owners),current,geography,references,{r.region_id:r for r in regions},custom_features,dict(visibility),factions=factions,cities=cities,capitals=capitals,
-                   display=payload.get("display"),works=payload.get("works",{}),lore=lore)
+                   display=payload.get("display"),works=payload.get("works",{}),lore=lore,timeline=timeline)
 
 
 def encode_project(project):

@@ -81,9 +81,13 @@ def main(folder,destination=None):
     try:
         notify('准备精确边界与地理图层',5)
         bind(view,project,job,folder)
-        notify('确定全图标注与图例布局',9)
-        spec = thaw(job['layout']) if job.get('layout') else None
-        output(view,QRectF(*job['rect']),job['edge'],spec,(destination or folder)/'result.png',notify,job.get('size'))
+        if job.get('mode') == 'timeline_animation':
+            from .timeline_export import run_timeline_animation_worker
+            run_timeline_animation_worker(view,project,job,destination or folder,notify)
+        else:
+            notify('确定全图标注与图例布局',9)
+            spec = thaw(job['layout']) if job.get('layout') else None
+            output(view,QRectF(*job['rect']),job['edge'],spec,(destination or folder)/'result.png',notify,job.get('size'))
     finally:
         view.close()
 

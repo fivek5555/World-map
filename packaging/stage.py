@@ -29,9 +29,8 @@ def stage(bundle,destination,*,probe=False):
     for name,h in maps.items():
         verified(name,root/name,h)
     # Exclude unused virtual keyboard, QML and PDF plug-ins from the widgets build.
+    # Retain opencv_videoio_ffmpeg*.dll so frozen builds export MP4 out of the box.
     def ignore(folder,files):
-        if 'cv2' in Path(folder).parts:
-            return [f for f in files if f.startswith('opencv_videoio_ffmpeg')]
         if 'PySide6' not in Path(folder).parts:
             return []
         return [f for f in files if f.lower().startswith(('qt6qml','qt6quick','qt6virtualkeyboard',
@@ -84,7 +83,7 @@ def stage(bundle,destination,*,probe=False):
         if path.is_symlink() or path.suffix in {'.bak','.tmp','.pyc'} or (path.name.endswith('.worldforge.json') and
                 path!=internal/'examples/Westland.worldforge.json'):
             raise ValueError(path)
-    for required in ['qwindows.dll','proj.db','qjpeg.dll','cv2.pyd','geos_c*.dll']:
+    for required in ['qwindows.dll','proj.db','qjpeg.dll','cv2.pyd','geos_c*.dll','opencv_videoio_ffmpeg*.dll']:
         if not any(internal.rglob(required)):
             raise ValueError('Missing '+required)
     print('Verified release',destination)

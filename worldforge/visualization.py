@@ -4,7 +4,7 @@ from .print_engine import estimate, dimensions
 from .atlas import Layout, source_rect
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QComboBox,QDialog,QDialogButtonBox,QFormLayout,
                               QLabel,QMessageBox)
 
@@ -65,6 +65,29 @@ class VisualizationMixin:
         self.lore_action = QAction('世界观', self)
         self.lore_action.setToolTip('打开架空历史世界观档案窗口')
         self.lore_action.triggered.connect(lambda: self.open_lore_window())
+        self.timeline_action = QAction('时间轴', self)
+        self.timeline_action.setCheckable(True)
+        self.timeline_action.setShortcut(QKeySequence('Ctrl+T'))
+        self.timeline_action.setToolTip('显示或收起底部时间轴工作条（Ctrl+T）')
+        self.timeline_action.toggled.connect(self._toggle_timeline_dock)
+        self.timeline_prev_action = QAction('上一时间节点', self)
+        self.timeline_prev_action.setShortcut(QKeySequence('Alt+Left'))
+        self.timeline_prev_action.triggered.connect(lambda: self._step_timeline(-1))
+        self.addAction(self.timeline_prev_action)
+        self.timeline_next_action = QAction('下一时间节点', self)
+        self.timeline_next_action.setShortcut(QKeySequence('Alt+Right'))
+        self.timeline_next_action.triggered.connect(lambda: self._step_timeline(1))
+        self.addAction(self.timeline_next_action)
+
+    def _toggle_timeline_dock(self, visible):
+        dock = getattr(self, 'timeline_dock', None)
+        if dock is not None and dock.isVisible() != bool(visible):
+            dock.setVisible(bool(visible))
+
+    def _step_timeline(self, delta):
+        dock = getattr(self, 'timeline_dock', None)
+        if dock is not None:
+            dock.step_frame(delta)
 
     def _display_changed(self):
         self.map_view.set_display_mode(self.display_selector.currentData())

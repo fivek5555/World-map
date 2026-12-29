@@ -153,10 +153,13 @@ class MainWindow(FreehandMixin, EmbeddedGeographyMixin, RegionMixin, ReferenceMi
             return
         self.country_panel.update_selection(len(self.map_view.selected_ids),
             self._is_editor_ready() and not self.editor.stroke_active, self.editor.project.current_country_id is not None)
+        dock = getattr(self, 'timeline_dock', None)
+        if dock is not None and dock.isVisible() and self.editor.timeline_enabled:
+            dock.refresh()
         if feature:
             message = f"{feature.name} | {feature.country_name} ({feature.country_code}) | ID: {feature.feature_id}"
             owner_id = self.editor.project.ownership.get(feature.feature_id)
-            owner = self.editor.project.countries.get(owner_id)
+            owner = self.editor.project.display_country(owner_id) if owner_id in self.editor.project.countries else None
             message += f" | 架空归属：{owner.name if owner else '未分配'}"
         else:
             message = f"{self._adm1_message} | 中键平移 · 滚轮缩放 · Home 全图 · Esc 取消"

@@ -41,6 +41,7 @@ def differences(normal, cut):
         "参考图与配准":int(normal.reference_layers!=cut.reference_layers),
         "地图显示与作品":int(normal.display!=cut.display or normal.works!=cut.works),
         "世界观档案":int(normal.lore!=cut.lore),
+        "时间轴":int(normal.timeline!=cut.timeline),
         "当前国家":int(normal.current_country_id!=cut.current_country_id),
         "图层可见性":int(normal.context_visibility!=cut.context_visibility),
     }
@@ -89,6 +90,7 @@ class UnifiedMixin:
         v.set_political_project(project)
         self.country_panel.mode.setCurrentIndex(0)
         self._refresh_editor_ui()
+        self._sync_timeline_dock_visibility()
         self._update_geography_info()
         self._selection_changed(None)
 

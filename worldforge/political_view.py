@@ -347,6 +347,8 @@ class PoliticalOverlay:
         self.label_items={}
         self.fixed_label_items={}
         self.fixed_geo_cache={}
+        self._fixed_geo_history=OrderedDict()
+        self._fixed_geo_history_limit=256
         self.blocs=FactionGeometry()
         self.fixed_computations=0
         self.paths={}
@@ -382,6 +384,7 @@ class PoliticalOverlay:
         self.label_items.clear()
         self.fixed_label_items.clear()
         self.fixed_geo_cache.clear()
+        self._fixed_geo_history.clear()
         self.blocs=FactionGeometry()
         self.paths.clear()
         self.layout_cache.clear()
@@ -658,7 +661,7 @@ class PoliticalOverlay:
             self.foreign_ids=[cid for cid,_ in country_key]
             self.foreign_tree=STRtree([self.engine.countries[cid].geometry for cid in self.foreign_ids])
         key=(band,source.x(),source.y(),source.width(),source.height(),scale,width,height,
-             tuple((cid,id(shape),self.project.countries[cid].name)
+             tuple((cid,id(shape),self.project.display_country(cid).name)
                    for cid,shape in sorted(self.engine.countries.items())))
         if key in self.layout_cache:
             self.layout_cache.move_to_end(key)
@@ -707,7 +710,7 @@ class PoliticalOverlay:
                 visible.append((sum(entry[0] for entry in components),shape,components))
         visible.sort(key=lambda entry:(-entry[0],entry[1].country_id))
         for area,shape,components in visible:
-            name=self.project.countries[shape.country_id].name
+            name=self.project.display_country(shape.country_id).name
             placed=False
             minimum=self.text_path(name,10,compact=True).boundingRect().adjusted(-2,-2,2,2)
             for visible_area,index,component,parts in components:
@@ -829,15 +832,26 @@ class PoliticalOverlay:
         faction = self.view.display_mode == 'faction'
         banners = tuple(self.blocs.banners(self)) if faction else ()
         for cid, shape in sorted(self.engine.countries.items()):
-            country = self.project.countries.get(cid)
-            if country is None or not country.name:
+            if cid not in self.project.countries:
+                continue
+            country = self.project.display_country(cid)
+            if not country.name:
                 continue
             name = country.name
             cached = self.fixed_geo_cache.get(cid)
             if cached is None or cached[0] is not shape or cached[1] != name:
-                label = self._build_fixed_geo_label(shape, name)
+                hkey = (cid, id(shape), name)
+                hist = self._fixed_geo_history.get(hkey)
+                if hist is not None and hist[0] is shape:
+                    self._fixed_geo_history.move_to_end(hkey)
+                    label = hist[1]
+                else:
+                    label = self._build_fixed_geo_label(shape, name)
+                    self._fixed_geo_history[hkey] = (shape, label)
+                    while len(self._fixed_geo_history) > self._fixed_geo_history_limit:
+                        self._fixed_geo_history.popitem(last=False)
+                    self.fixed_computations += 1
                 self.fixed_geo_cache[cid] = (shape, name, label)
-                self.fixed_computations += 1
             else:
                 label = cached[2]
             if faction:
@@ -910,8 +924,8 @@ class PoliticalOverlay:
             is_bloc = self.view.display_mode=='faction'
             signature = ('fixed',is_bloc,
                          tuple((k,f.name) for k,f in self.project.factions.items()) if is_bloc else (),
-                         tuple((k,c.faction_id) for k,c in self.project.countries.items()) if is_bloc else (),
-                         tuple((cid, id(shape), self.project.countries[cid].name)
+                         tuple((k,self.project.display_country(k).faction_id) for k in self.project.countries) if is_bloc else (),
+                         tuple((cid, id(shape), self.project.display_country(cid).name)
                                for cid, shape in sorted(self.engine.countries.items())
                                if cid in self.project.countries),
                          self.engine.union_count)
@@ -952,7 +966,7 @@ class PoliticalOverlay:
         signature = (band,tuple(self.view.transform().__getattribute__(f'm{i}{j}')() for i in range(1,4) for j in range(1,4)),
                      self.view.horizontalScrollBar().value(),self.view.verticalScrollBar().value(),
                      self.view.viewport().width(),self.view.viewport().height(),
-                     tuple((cid,c.name) for cid,c in self.project.countries.items()),
+                     tuple((cid,self.project.display_country(cid).name) for cid in self.project.countries),
                      self.engine.union_count)
         if signature == self._label_signature: return
         self._label_signature = signature
